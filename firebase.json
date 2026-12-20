@@ -1,0 +1,31 @@
+{
+  "hosting": {
+    "public": "dist",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  },
+  "auth": {
+    "providers": {
+      "anonymous": false,
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Days",
+        "supportEmail": "admin11008@gmail.com",
+        "authorizedRedirectUris": [
+          "https://days-sni-app.firebaseapp.com/__/auth/handler",
+          "https://days.sni.org.in/__/auth/handler",
+          "http://localhost:5173"
+        ]
+      }
+    }
+  }
+}
