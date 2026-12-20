@@ -5,6 +5,7 @@ import {
   Download,
   MoreVertical,
   PlusSquare,
+  RefreshCw,
   Share,
   Smartphone,
   WifiOff,
@@ -12,7 +13,9 @@ import {
   Zap,
 } from 'lucide-react'
 import {
+  applyAppUpdate,
   closeInstallPopup,
+  dismissAppUpdate,
   isMobileOrTablet,
   openInstallPopup,
   promptInstall,
@@ -55,6 +58,53 @@ export function InstallButton({
       <Download className="h-4 w-4" />
       <span className="hidden sm:inline">Install</span>
     </button>
+  )
+}
+
+/** Floating live-update banner whenever a new version of Day is deployed */
+export function AppUpdateBanner() {
+  const { updateReady } = usePWAInstall()
+
+  return (
+    <AnimatePresence>
+      {updateReady && (
+        <motion.div
+          initial={{ opacity: 0, y: 24 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 24 }}
+          className="fixed right-3 bottom-24 left-3 z-[85] mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-emerald-400/40 bg-slate-950/92 px-4 py-3 text-white shadow-2xl backdrop-blur-xl lg:right-5 lg:bottom-5 lg:left-auto"
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-300">
+              <RefreshCw className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-bold">New update live</p>
+              <p className="truncate text-[11px] text-slate-300">
+                Refresh to get the latest version of Day.
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={applyAppUpdate}
+              className="cursor-pointer rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-emerald-400"
+            >
+              Update
+            </button>
+            <button
+              type="button"
+              onClick={dismissAppUpdate}
+              className="cursor-pointer rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+              aria-label="Dismiss update"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   )
 }
 

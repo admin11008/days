@@ -1,5 +1,5 @@
-/* Day — service worker (offline app shell + fast asset cache) */
-const CACHE = 'day-cache-v1'
+/* Day — service worker (offline app shell + fast asset cache + live update notifications) */
+const CACHE = 'day-cache-v2'
 const CORE = [
   '/',
   '/index.html',
@@ -10,7 +10,12 @@ const CORE = [
 ]
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()))
+  event.waitUntil(
+    caches
+      .open(CACHE)
+      .then((c) => c.addAll(CORE))
+      .then(() => self.skipWaiting()),
+  )
 })
 
 self.addEventListener('activate', (event) => {
@@ -20,6 +25,12 @@ self.addEventListener('activate', (event) => {
       .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   )
+})
+
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'SKIP_WAITING') {
+    self.skipWaiting()
+  }
 })
 
 self.addEventListener('fetch', (event) => {

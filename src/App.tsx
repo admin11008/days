@@ -33,12 +33,13 @@ import { WallpaperDrawer } from './components/WallpaperDrawer'
 import { DateCalculatorModal } from './components/DateCalculatorModal'
 import { SettingsModal } from './components/SettingsModal'
 import { MobileNav } from './components/MobileNav'
-import { InstallPopup } from './components/InstallPrompt'
+import { AppUpdateBanner, InstallPopup } from './components/InstallPrompt'
 
 function Dashboard() {
   const { user, loading } = useAuth()
   const now = useNow()
-  const store = useMoments(user?.uid ?? null)
+  const useCloudSync = Boolean(user && !user.isLocalDemo && user.provider !== 'guest')
+  const store = useMoments(user?.uid ?? null, useCloudSync)
 
   // Navigation, filter, sort, view state
   const [selectedSmart, setSelectedSmart] = useState<SmartFilter>('all')
@@ -626,6 +627,7 @@ export default function App() {
       <AuthProvider>
         <Dashboard />
         <InstallPopup />
+        <AppUpdateBanner />
       </AuthProvider>
     </ThemeProvider>
   )

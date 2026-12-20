@@ -8,6 +8,8 @@ interface BeforeInstallPromptEvent extends Event {
 let deferredPrompt: BeforeInstallPromptEvent | null = null
 let installed = false
 let popupOpen = false
+let updateReady = false
+let waitingWorker: ServiceWorker | null = null
 let version = 0
 const listeners = new Set<() => void>()
 
@@ -39,7 +41,7 @@ export function isMobileOrTablet(): boolean {
   return window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth < 1024
 }
 
-/** Call once before React renders so we never miss the browser's install event */
+/** Call once before React renders so we never miss install or live-update events */
 export function initPWAInstall() {
   installed = isStandalone()
 
@@ -57,12 +59,63 @@ export function initPWAInstall() {
   })
 
   if ('serviceWorker' in navigator && import.meta.env.PROD) {
+    let refreshing = false
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (refreshing) return
+      refreshing = true
+      window.location.reload()
+    })
+
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js').catch(() => {
-        // ignore registration failures
-      })
+      navigator.serviceWorker
+        .register('/sw.js')
+        .then((reg) => {
+          const checkForWaiting = () => {
+            if (reg.waiting && navigator.serviceWorker.controller) {
+              waitingWorker = reg.waiting
+              updateReady = true
+              emit()
+            }
+          }
+          checkForWaiting()
+
+          reg.addEventListener('updatefound', () => {
+            const installing = reg.installing
+            if (!installing) return
+            installing.addEventListener('statechange', () => {
+              if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+                waitingWorker = installing
+                updateReady = true
+                emit()
+              }
+            })
+          })
+
+          // Check for new app deployments when user returns to tab or every 60s
+          const triggerCheck = () => void reg.update().catch(() => undefined)
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') triggerCheck()
+          })
+          window.setInterval(triggerCheck, 60_000)
+        })
+        .catch(() => {
+          // ignore registration failures
+        })
     })
   }
+}
+
+export function applyAppUpdate() {
+  if (waitingWorker) {
+    waitingWorker.postMessage({ type: 'SKIP_WAITING' })
+  } else {
+    window.location.reload()
+  }
+}
+
+export function dismissAppUpdate() {
+  updateReady = false
+  emit()
 }
 
 export function openInstallPopup() {
@@ -100,6 +153,7 @@ export function usePWAInstall() {
     canPrompt: deferredPrompt !== null,
     installed,
     popupOpen,
+    updateReady,
     ios: isIOS(),
   }
 }
