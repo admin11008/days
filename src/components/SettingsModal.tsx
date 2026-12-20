@@ -2,8 +2,8 @@ import { useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   Check,
-  Copy,
   Download,
+  RefreshCw,
   RotateCcw,
   Settings,
   Upload,
@@ -11,39 +11,44 @@ import {
   AlertCircle,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
+import type { SyncStatus } from '../hooks/useMoments'
 
 interface SettingsModalProps {
+  syncStatus: SyncStatus
+  syncError: string | null
+  lastSyncedAt: number | null
+  onForceSync: () => Promise<string>
   onExportJson: () => string
   onImportJson: (raw: string) => void
   onResetSamples: () => void
   onClose: () => void
 }
 
-const ENV_SNIPPET = `VITE_FIREBASE_API_KEY=your_api_key
-VITE_FIREBASE_AUTH_DOMAIN=your_project.firebaseapp.com
-VITE_FIREBASE_PROJECT_ID=your_project_id
-VITE_FIREBASE_STORAGE_BUCKET=your_project.appspot.com
-VITE_FIREBASE_MESSAGING_SENDER_ID=1234567890
-VITE_FIREBASE_APP_ID=1:1234567890:web:abcdef`
-
 export function SettingsModal({
+  syncStatus,
+  syncError,
+  lastSyncedAt,
+  onForceSync,
   onExportJson,
   onImportJson,
   onResetSamples,
   onClose,
 }: SettingsModalProps) {
-  const { isFirebaseReady } = useAuth()
-  const [copied, setCopied] = useState(false)
+  const { user } = useAuth()
+  const [syncing, setSyncing] = useState(false)
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
-  const handleCopyEnv = async () => {
+  const handleSyncNow = async () => {
+    setSyncing(true)
+    setMsg(null)
     try {
-      await navigator.clipboard.writeText(ENV_SNIPPET)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1800)
-    } catch {
-      // ignore
+      const result = await onForceSync()
+      setMsg({ type: 'ok', text: result })
+    } catch (err) {
+      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Sync failed.' })
+    } finally {
+      setSyncing(false)
     }
   }
 
@@ -53,7 +58,7 @@ export function SettingsModal({
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `days-backup-${new Date().toISOString().slice(0, 10)}.json`
+    a.download = `day-backup-${new Date().toISOString().slice(0, 10)}.json`
     a.click()
     URL.revokeObjectURL(url)
     setMsg({ type: 'ok', text: 'Backup exported as JSON.' })
@@ -70,6 +75,16 @@ export function SettingsModal({
     }
   }
 
+  const statusMeta: Record<SyncStatus, { label: string; dot: string }> = {
+    live: { label: 'Live Sync Active', dot: 'bg-emerald-400' },
+    syncing: { label: 'Syncing...', dot: 'bg-sky-400 animate-pulse' },
+    offline: { label: 'Offline (will sync automatically)', dot: 'bg-amber-400' },
+    error: { label: 'Sync Error', dot: 'bg-rose-500' },
+    local: { label: 'Local Mode (Guest)', dot: 'bg-slate-400' },
+  }
+
+  const st = statusMeta[syncStatus]
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
@@ -80,7 +95,7 @@ export function SettingsModal({
       <motion.div
         initial={{ opacity: 0, scale: 0.96, y: 14 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        className="glass-panel-strong flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl"
+        className="glass-panel-strong flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-3xl"
       >
         <div className="flex items-center justify-between border-b border-slate-200/70 px-6 py-4 dark:border-white/10">
           <div className="flex items-center gap-2.5">
@@ -89,10 +104,10 @@ export function SettingsModal({
             </div>
             <div>
               <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                Account &amp; Cloud Setup
+                Settings
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Manage Firebase Gmail auth &amp; data backups
+                Cloud sync &amp; data backup
               </p>
             </div>
           </div>
@@ -100,36 +115,40 @@ export function SettingsModal({
             type="button"
             onClick={onClose}
             className="cursor-pointer rounded-xl p-2 text-slate-400 hover:bg-slate-200/70 dark:hover:bg-white/10"
+            aria-label="Close settings"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <div className="flex-1 space-y-5 overflow-y-auto p-6">
-          {/* Firebase Setup Guide */}
-          <div className="space-y-2.5 rounded-2xl border border-sky-500/25 bg-sky-500/8 p-4">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-extrabold text-slate-900 dark:text-white">
-                {isFirebaseReady
-                  ? 'Firebase Google & Email Auth Connected ✓'
-                  : 'Connect Live Google (Gmail) & Email Auth via Firebase'}
+          {/* Cloud Sync Control */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/70 bg-white/60 p-4 dark:border-white/10 dark:bg-white/5">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className={`h-2.5 w-2.5 rounded-full ${st.dot}`} />
+                <p className="text-sm font-bold text-slate-900 dark:text-white">{st.label}</p>
+              </div>
+              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                {syncError
+                  ? syncError
+                  : lastSyncedAt
+                    ? `Last synced: ${new Date(lastSyncedAt).toLocaleTimeString()}`
+                    : 'Moments & folders sync automatically across devices.'}
+                {user && user.provider !== 'guest' && (
+                  <span className="ml-2 font-mono opacity-70">ID: {user.uid.slice(0, 6)}</span>
+                )}
               </p>
-              <button
-                type="button"
-                onClick={handleCopyEnv}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-white dark:bg-white dark:text-slate-900"
-              >
-                {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                {copied ? 'Copied' : 'Copy .env'}
-              </button>
             </div>
-            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              Create a free Firebase project, enable <strong>Google</strong> and{' '}
-              <strong>Email/Password</strong> under Authentication → Sign-in method, and paste these keys into a <code className="font-mono">.env</code> file in your project root:
-            </p>
-            <pre className="overflow-x-auto rounded-xl bg-slate-950 p-3 font-mono text-[11px] leading-relaxed text-emerald-300">
-              {ENV_SNIPPET}
-            </pre>
+            <button
+              type="button"
+              onClick={() => void handleSyncNow()}
+              disabled={syncing || user?.provider === 'guest'}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white shadow transition hover:bg-indigo-500 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+              {syncing ? 'Syncing...' : 'Sync Now'}
+            </button>
           </div>
 
           {/* Backup & Restore */}

@@ -3,6 +3,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocsFromServer,
   onSnapshot,
   setDoc,
   writeBatch,
@@ -85,26 +86,41 @@ function stripUndefined<T>(obj: T): T {
   return obj
 }
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})?)?$/
+
+function normalizeIsoDate(val: unknown, fallback?: string): string | undefined {
+  if (typeof val === 'string' && val.length <= 64 && ISO_DATE_RE.test(val)) return val
+  if (typeof val === 'string' && val.trim()) {
+    const d = new Date(val)
+    if (!Number.isNaN(d.getTime())) return d.toISOString()
+  }
+  return fallback
+}
+
 /** Normalize moment payload to guarantee strict Firestore schema compatibility */
 function sanitizeMomentForCloud(m: MomentItem): MomentItem {
+  const safeTarget = normalizeIsoDate(m.targetDate, new Date().toISOString())!
+  const safeStart = normalizeIsoDate(m.startDate)
+  const safeFolder = typeof m.folderId === 'string' && m.folderId.trim().length > 0 ? m.folderId.trim().slice(0, 128) : null
+  const safeAccent = typeof m.accentColor === 'string' && m.accentColor.trim().length > 0 ? m.accentColor.trim().slice(0, 32) : undefined
+  const safeCover = typeof m.cover === 'string' && m.cover.length <= 2048 ? m.cover : undefined
+
   const cleaned = stripUndefined({
-    id: m.id,
+    id: String(m.id || crypto.randomUUID()).slice(0, 128),
     title: String(m.title || 'Untitled').slice(0, 200),
     details: String(m.details ?? '').slice(0, 10000),
-    targetDate: m.targetDate,
+    targetDate: safeTarget,
     includeTime: Boolean(m.includeTime),
-    ...(m.startDate ? { startDate: m.startDate } : {}),
-    folderId: m.folderId ?? null,
+    ...(safeStart ? { startDate: safeStart } : {}),
+    folderId: safeFolder,
     pinned: Boolean(m.pinned),
-    ...(typeof m.cover === 'string' && m.cover.length <= 2048 ? { cover: m.cover } : {}),
-    ...(typeof m.accentColor === 'string' && m.accentColor.length >= 1 && m.accentColor.length <= 32
-      ? { accentColor: m.accentColor }
-      : {}),
+    ...(safeCover !== undefined ? { cover: safeCover } : {}),
+    ...(safeAccent ? { accentColor: safeAccent } : {}),
     media: Array.isArray(m.media) ? m.media.slice(0, 100) : [],
     links: Array.isArray(m.links) ? m.links.slice(0, 100) : [],
     tags: Array.isArray(m.tags) ? m.tags.slice(0, 50) : [],
-    createdAt: Number.isFinite(m.createdAt) ? m.createdAt : Date.now(),
-    updatedAt: Number.isFinite(m.updatedAt) ? m.updatedAt : Date.now(),
+    createdAt: Number.isFinite(m.createdAt) ? Math.floor(m.createdAt) : Date.now(),
+    updatedAt: Number.isFinite(m.updatedAt) ? Math.floor(m.updatedAt) : Date.now(),
   })
   return cleaned as MomentItem
 }
@@ -143,6 +159,7 @@ export function useMoments(uid: string | null, useCloudSync = false) {
     useCloudSync && uid && uid !== GUEST_UID && db ? 'syncing' : 'local',
   )
   const [syncError, setSyncError] = useState<string | null>(null)
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null)
 
   const cloudActive = Boolean(useCloudSync && uid && uid !== GUEST_UID && db)
 
@@ -263,6 +280,7 @@ export function useMoments(uid: string | null, useCloudSync = false) {
           serverSyncedRef.current = true
           setSyncStatus('live')
           setSyncError(null)
+          setLastSyncedAt(Date.now())
         } else {
           setSyncStatus(navigator.onLine ? 'syncing' : 'offline')
         }
@@ -621,11 +639,80 @@ export function useMoments(uid: string | null, useCloudSync = false) {
     }
   }, [cloudActive, uid])
 
+  const forceSyncNow = useCallback(async (): Promise<string> => {
+    if (!cloudActive || !uid || !db) {
+      return 'Sign in with Google or Email to sync across devices.'
+    }
+    setSyncStatus('syncing')
+    setSyncError(null)
+    try {
+      const momentsCol = collection(db, 'users', uid, 'moments')
+      const foldersCol = collection(db, 'users', uid, 'folders')
+      const [mSnap, fSnap] = await Promise.all([
+        getDocsFromServer(momentsCol),
+        getDocsFromServer(foldersCol),
+      ])
+
+      const serverMoments = new Map<string, MomentItem>()
+      mSnap.forEach((d) => {
+        const item = d.data() as MomentItem
+        serverMoments.set(d.id, item)
+      })
+      const serverFolders = new Map<string, Folder>()
+      fSnap.forEach((d) => {
+        const item = d.data() as Folder
+        serverFolders.set(d.id, item)
+      })
+
+      // Merge local items missing or newer on server, push them up
+      const batch = writeBatch(db)
+      let pushed = 0
+      for (const f of dataRef.current.folders) {
+        if (!serverFolders.has(f.id)) {
+          const clean = sanitizeFolderForCloud(f)
+          batch.set(doc(db, 'users', uid, 'folders', clean.id), clean)
+          serverFolders.set(clean.id, clean)
+          pushed += 1
+        }
+      }
+      for (const m of dataRef.current.moments) {
+        const existing = serverMoments.get(m.id)
+        if (!existing || (m.updatedAt ?? 0) > (existing.updatedAt ?? 0)) {
+          const clean = sanitizeMomentForCloud(m)
+          batch.set(doc(db, 'users', uid, 'moments', clean.id), clean)
+          serverMoments.set(clean.id, clean)
+          pushed += 1
+        }
+      }
+      if (pushed > 0) {
+        await batch.commit()
+      }
+
+      const merged = {
+        folders: Array.from(serverFolders.values()).sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0)),
+        moments: Array.from(serverMoments.values()).sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)),
+      }
+      dataRef.current = merged
+      setData(merged)
+      serverSyncedRef.current = true
+      setSyncStatus('live')
+      setLastSyncedAt(Date.now())
+      return `Synced! ${merged.moments.length} moments, ${merged.folders.length} folders${pushed > 0 ? ` (${pushed} uploaded)` : ''}.`
+    } catch (err) {
+      const msg = formatSyncError(err)
+      setSyncStatus('error')
+      setSyncError(msg)
+      throw new Error(msg)
+    }
+  }, [cloudActive, uid])
+
   return {
     folders: data.folders,
     moments: data.moments,
     syncStatus,
     syncError,
+    lastSyncedAt,
+    forceSyncNow,
     dismissSyncError: () => setSyncError(null),
     addMoment,
     updateMoment,

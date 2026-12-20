@@ -630,6 +630,10 @@ function Dashboard() {
 
         {settingsOpen && (
           <SettingsModal
+            syncStatus={store.syncStatus}
+            syncError={store.syncError}
+            lastSyncedAt={store.lastSyncedAt}
+            onForceSync={store.forceSyncNow}
             onExportJson={store.exportJson}
             onImportJson={store.importJson}
             onResetSamples={store.resetToSamples}
