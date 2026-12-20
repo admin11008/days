@@ -24,14 +24,19 @@
     --surface-hover: rgba(255, 255, 255, 0.11);
   }
 
-  html,
+  html {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   body {
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    overflow-x: hidden;
+    overflow-x: clip;
     -webkit-tap-highlight-color: transparent;
-    overscroll-behavior-y: none;
   }
 
   /* App-like feel: no accidental text selection on controls */

@@ -295,8 +295,12 @@ function Dashboard() {
             onOpenAuth={() => setAuthModalOpen(true)}
           />
 
-          {/* Compact live stats ribbon */}
-          <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+          {/* Compact live stats ribbon (hidden on mobile in Calendar view so the calendar shows immediately) */}
+          <div
+            className={`${
+              viewMode === 'calendar' ? 'hidden lg:grid' : 'grid'
+            } grid-cols-3 gap-2.5 sm:gap-4`}
+          >
             <div className="glass-panel flex items-center gap-3 rounded-2xl p-3 sm:p-4">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">
                 <Sparkles className="h-4.5 w-4.5" />

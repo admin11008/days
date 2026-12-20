@@ -75,7 +75,7 @@ export function FilterToolbar({
         </div>
 
         {/* View mode switcher */}
-        <div className="glass-panel inline-flex items-center gap-0.5 rounded-2xl p-1">
+        <div className="glass-panel flex max-w-full items-center gap-0.5 overflow-x-auto rounded-2xl p-1">
           {VIEW_MODES.map((vm) => {
             const Icon = vm.icon
             const active = viewMode === vm.id

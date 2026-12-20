@@ -333,7 +333,7 @@ export function DateTimePicker({
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   exit={{ opacity: 0, scale: 0.95, y: 10 }}
                   transition={{ duration: 0.18 }}
-                  className={`glass-panel-strong flex max-h-[92vh] w-full flex-col overflow-hidden rounded-3xl shadow-2xl ${
+                  className={`glass-panel-strong flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-3xl shadow-2xl ${
                     includeTime ? 'max-w-[660px]' : 'max-w-[360px]'
                   }`}
                 >
@@ -370,7 +370,7 @@ export function DateTimePicker({
 
                   {/* Body: Calendar + Optional Clock */}
                   <div
-                    className={`flex-1 overflow-y-auto p-4 sm:p-5 ${
+                    className={`min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 ${
                       includeTime
                         ? 'grid grid-cols-1 gap-5 md:grid-cols-[1.15fr_1fr]'
                         : ''

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   Calendar as CalendarIcon,
@@ -44,6 +44,7 @@ export function MomentCalendar({
   const [selectedKey, setSelectedKey] = useState(
     dateKey(today.getFullYear(), today.getMonth(), today.getDate()),
   )
+  const selectedPanelRef = useRef<HTMLDivElement>(null)
 
   const folderMap = useMemo(() => new Map(folders.map((f) => [f.id, f])), [folders])
 
@@ -138,9 +139,9 @@ export function MomentCalendar({
   }
 
   return (
-    <div className="space-y-4">
-      {/* Calendar Tracker Summary Strip */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+    <div className="flex flex-col gap-4">
+      {/* Calendar Tracker Summary Strip (below calendar on mobile, top on desktop) */}
+      <div className="order-2 grid grid-cols-1 gap-3 lg:grid-cols-3 xl:order-1">
         {/* Monthly count card */}
         <div className="glass-panel flex items-center justify-between rounded-2xl p-4">
           <div>
@@ -218,7 +219,7 @@ export function MomentCalendar({
       </div>
 
       {/* Year Activity Tracker Bar (12 Months) */}
-      <div className="glass-panel rounded-2xl p-4">
+      <div className="glass-panel order-3 rounded-2xl p-4 xl:order-2">
         <div className="mb-3 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-indigo-500" />
@@ -286,12 +287,12 @@ export function MomentCalendar({
         </div>
       </div>
 
-      {/* Main Split: Monthly Calendar Grid + Selected Day Panel */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.65fr_1fr]">
+      {/* Main Split: Monthly Calendar Grid + Selected Day Panel (first on mobile) */}
+      <div className="order-1 grid grid-cols-1 gap-4 xl:order-3 xl:grid-cols-[1.65fr_1fr]">
         {/* Monthly Calendar */}
-        <div className="glass-panel rounded-3xl p-4 sm:p-5">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+        <div className="glass-panel min-w-0 rounded-3xl p-3 sm:p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 sm:mb-4">
+            <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={prevMonth}
@@ -300,7 +301,7 @@ export function MomentCalendar({
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
-              <h3 className="min-w-[155px] text-center text-lg font-extrabold text-slate-900 dark:text-white">
+              <h3 className="min-w-[132px] truncate text-center text-base font-extrabold text-slate-900 sm:min-w-[155px] sm:text-lg dark:text-white">
                 {MONTHS[viewMonth]} {viewYear}
               </h3>
               <button
@@ -326,14 +327,14 @@ export function MomentCalendar({
             {WEEKDAYS.map((wd) => (
               <span
                 key={wd}
-                className="py-1 text-[11px] font-bold tracking-wider text-slate-500 uppercase dark:text-slate-400"
+                className="py-1 text-[10px] font-bold tracking-wider text-slate-500 uppercase sm:text-[11px] dark:text-slate-400"
               >
                 {wd}
               </span>
             ))}
           </div>
 
-          <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+          <div className="grid grid-cols-7 gap-1 sm:gap-2">
             {cells.map((cell) => {
               const items = byDay.get(cell.key) || []
               const isToday = cell.key === todayKey
@@ -348,8 +349,17 @@ export function MomentCalendar({
                       setViewYear(cell.year)
                       setViewMonth(cell.month)
                     }
+                    if (window.innerWidth < 1280 && items.length > 0) {
+                      window.setTimeout(() => {
+                        selectedPanelRef.current?.scrollIntoView({
+                          behavior: 'smooth',
+                          block: 'nearest',
+                        })
+                      }, 80)
+                    }
                   }}
-                  className={`flex min-h-[58px] cursor-pointer flex-col items-start justify-between rounded-2xl p-1.5 text-left transition sm:min-h-[82px] sm:p-2 ${
+                  style={{ touchAction: 'pan-y' }}
+                  className={`flex min-h-[48px] cursor-pointer flex-col items-start justify-between rounded-xl p-1 text-left transition sm:min-h-[82px] sm:rounded-2xl sm:p-2 ${
                     isSelected
                       ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-500/30 dark:bg-indigo-500/90'
                       : isToday
@@ -430,10 +440,11 @@ export function MomentCalendar({
 
         {/* Selected Day Tracker Drawer */}
         <motion.div
+          ref={selectedPanelRef}
           key={selectedKey}
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          className="glass-panel flex flex-col gap-4 rounded-3xl p-5"
+          className="glass-panel flex min-w-0 flex-col gap-4 rounded-3xl p-4 sm:p-5"
         >
           <div className="flex items-start justify-between gap-2 border-b border-slate-200/70 pb-3 dark:border-white/10">
             <div>
@@ -472,7 +483,7 @@ export function MomentCalendar({
               </p>
             </div>
           ) : (
-            <div className="space-y-3 overflow-y-auto">
+            <div className="space-y-3 xl:overflow-y-auto">
               {selectedMoments.map((m) => {
                 const b = calculateTimeDiff(m.targetDate, now, m.startDate)
                 const folder = m.folderId ? folderMap.get(m.folderId) : undefined
