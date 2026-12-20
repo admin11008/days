@@ -35,6 +35,28 @@ export interface Folder {
   createdAt: number
 }
 
+export type RepeatFrequency =
+  | 'none'
+  | 'hourly'
+  | 'daily'
+  | 'weekdays'
+  | 'weekly'
+  | 'monthly'
+  | 'yearly'
+  | 'custom'
+
+export type RepeatCustomUnit = 'hour' | 'day' | 'week' | 'month' | 'year'
+
+export interface RepeatRule {
+  frequency: RepeatFrequency
+  /** Used when frequency === 'custom' (1..365) */
+  interval?: number
+  /** Used when frequency === 'custom' */
+  unit?: RepeatCustomUnit
+  /** Optional days of week (0 = Sun .. 6 = Sat) for custom weekly repeat */
+  weekdays?: number[]
+}
+
 export interface MomentItem {
   id: string
   title: string
@@ -45,6 +67,8 @@ export interface MomentItem {
   includeTime: boolean
   /** Optional start date for progress bar calculation */
   startDate?: string
+  /** Optional recurrence rule */
+  repeat?: RepeatRule | null
   folderId: string | null
   pinned: boolean
   /** Optional cover style: wallpaper preset ID, 'media:<id>', 'embed:<id>', 'url:<url>', or undefined (auto) */

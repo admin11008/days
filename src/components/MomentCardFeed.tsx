@@ -1,8 +1,8 @@
 import { motion } from 'framer-motion'
 import { Calendar, ExternalLink, Pencil, Pin, Trash2, Film, Image as ImageIcon } from 'lucide-react'
 import type { Folder, MomentItem } from '../types'
-import { calculateTimeDiff, formatReadableDate } from '../lib/timeUtils'
-import { CountdownDisplay, StatusBadge } from './CountdownDisplay'
+import { calculateTimeDiff, formatReadableDate, getEffectiveTargetDate } from '../lib/timeUtils'
+import { CountdownDisplay, RepeatBadge, StatusBadge } from './CountdownDisplay'
 import { EmbedLinkCard, UploadedMediaCard, useMomentCover } from './MediaEmbed'
 
 interface MomentCardFeedProps {
@@ -26,7 +26,8 @@ export function MomentCardFeed({
   onTogglePin,
 }: MomentCardFeedProps) {
   const cover = useMomentCover(moment)
-  const breakdown = calculateTimeDiff(moment.targetDate, now, moment.startDate)
+  const effectiveTarget = getEffectiveTargetDate(moment.targetDate, now, moment.repeat)
+  const breakdown = calculateTimeDiff(effectiveTarget, now, moment.startDate)
   const primaryYt = moment.links.find((l) => l.platform === 'youtube' || l.platform === 'vimeo')
   const primaryVideo = moment.media.find((m) => m.kind === 'video')
   const primaryPhoto = moment.media.find((m) => m.kind === 'image')
@@ -67,7 +68,7 @@ export function MomentCardFeed({
             <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
             <div className="absolute inset-x-4 bottom-4">
               <CountdownDisplay
-                targetDate={moment.targetDate}
+                targetDate={effectiveTarget}
                 now={now}
                 startDate={moment.startDate}
                 variant="card"
@@ -83,7 +84,7 @@ export function MomentCardFeed({
         {/* Live counter strip when media takes the 16:9 slot */}
         {(primaryYt || primaryVideo || primaryPhoto) && (
           <CountdownDisplay
-            targetDate={moment.targetDate}
+            targetDate={effectiveTarget}
             now={now}
             startDate={moment.startDate}
             variant="card"
@@ -120,7 +121,7 @@ export function MomentCardFeed({
               <span>•</span>
               <span className="inline-flex items-center gap-1">
                 <Calendar className="h-3 w-3" />
-                {formatReadableDate(moment.targetDate, moment.includeTime)}
+                {formatReadableDate(effectiveTarget, moment.includeTime)}
               </span>
             </div>
             {moment.details && (
@@ -135,6 +136,7 @@ export function MomentCardFeed({
         <div className="flex items-center justify-between gap-2 border-t border-slate-200/60 pt-2.5 dark:border-white/10">
           <div className="flex flex-wrap items-center gap-1.5">
             <StatusBadge breakdown={breakdown} />
+            <RepeatBadge repeat={moment.repeat} />
             {moment.media.filter((m) => m.kind === 'image').length > 0 && (
               <span className="inline-flex items-center gap-1 rounded-full bg-slate-900/6 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300">
                 <ImageIcon className="h-3 w-3" />

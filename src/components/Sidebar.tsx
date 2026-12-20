@@ -13,7 +13,7 @@ import {
   Sun,
 } from 'lucide-react'
 import type { Folder, MomentItem, SmartFilter } from '../types'
-import { isSameLocalDay } from '../lib/timeUtils'
+import { getEffectiveTargetDate, isSameLocalDay } from '../lib/timeUtils'
 
 interface SidebarProps {
   moments: MomentItem[]
@@ -46,9 +46,13 @@ export function Sidebar({
 }: SidebarProps) {
   const counts = {
     all: moments.length,
-    upcoming: moments.filter((m) => new Date(m.targetDate).getTime() >= now).length,
-    past: moments.filter((m) => new Date(m.targetDate).getTime() < now).length,
-    today: moments.filter((m) => isSameLocalDay(m.targetDate, now)).length,
+    upcoming: moments.filter(
+      (m) => new Date(getEffectiveTargetDate(m.targetDate, now, m.repeat)).getTime() >= now,
+    ).length,
+    past: moments.filter(
+      (m) => new Date(getEffectiveTargetDate(m.targetDate, now, m.repeat)).getTime() < now,
+    ).length,
+    today: moments.filter((m) => isSameLocalDay(getEffectiveTargetDate(m.targetDate, now, m.repeat), now)).length,
     pinned: moments.filter((m) => m.pinned).length,
     media: moments.filter((m) => m.media.length > 0 || m.links.length > 0).length,
   }

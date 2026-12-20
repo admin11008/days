@@ -1,4 +1,4 @@
-import type { EmbedLink, EmbedPlatform } from '../types'
+import type { EmbedLink, EmbedPlatform, RepeatRule } from '../types'
 
 export type TimeStatus = 'future' | 'past' | 'now'
 
@@ -245,4 +245,267 @@ export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+function addMonthsClamped(base: Date, monthsToAdd: number): Date {
+  const desiredDay = base.getDate()
+  const next = new Date(base)
+  next.setDate(1)
+  next.setMonth(next.getMonth() + monthsToAdd)
+  const lastDay = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate()
+  next.setDate(Math.min(desiredDay, lastDay))
+  return next
+}
+
+function addYearsClamped(base: Date, yearsToAdd: number): Date {
+  const desiredMonth = base.getMonth()
+  const desiredDay = base.getDate()
+  const next = new Date(base)
+  next.setDate(1)
+  next.setFullYear(next.getFullYear() + yearsToAdd)
+  next.setMonth(desiredMonth)
+  const lastDay = new Date(next.getFullYear(), desiredMonth + 1, 0).getDate()
+  next.setDate(Math.min(desiredDay, lastDay))
+  return next
+}
+
+function startOfLocalDay(d: Date): number {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+}
+
+export function formatRepeatLabel(repeat?: RepeatRule | null): string | null {
+  if (!repeat || repeat.frequency === 'none') return null
+  switch (repeat.frequency) {
+    case 'hourly':
+      return 'Every Hour'
+    case 'daily':
+      return 'Every Day'
+    case 'weekdays':
+      return 'Weekdays'
+    case 'weekly':
+      return 'Every Week'
+    case 'monthly':
+      return 'Every Month'
+    case 'yearly':
+      return 'Every Year'
+    case 'custom': {
+      const interval = Math.max(1, Math.min(365, Math.floor(repeat.interval ?? 1)))
+      const unit = repeat.unit ?? 'day'
+      const unitWord = interval === 1 ? unit : `${unit}s`
+      const base = `Every ${interval} ${unitWord[0].toUpperCase()}${unitWord.slice(1)}`
+      if (unit === 'week' && repeat.weekdays && repeat.weekdays.length > 0) {
+        const sorted = Array.from(new Set(repeat.weekdays))
+          .filter((d) => d >= 0 && d <= 6)
+          .sort((a, b) => a - b)
+        if (sorted.length > 0 && sorted.length < 7) {
+          return `${base} (${sorted.map((d) => WEEKDAY_SHORT[d]).join(', ')})`
+        }
+      }
+      return base
+    }
+  }
+}
+
+/**
+ * Given a moment's anchor targetDate and optional repeat rule,
+ * returns the next upcoming occurrence ISO string (>= nowMs).
+ * When repeat is none/absent, returns targetIso unchanged.
+ */
+export function getEffectiveTargetDate(
+  targetIso: string,
+  nowMs: number,
+  repeat?: RepeatRule | null,
+): string {
+  if (!repeat || repeat.frequency === 'none') return targetIso
+  const base = new Date(targetIso)
+  const baseMs = base.getTime()
+  if (Number.isNaN(baseMs) || baseMs >= nowMs) return targetIso
+
+  const freq = repeat.frequency
+  const interval = Math.max(1, Math.min(365, Math.floor(repeat.interval ?? 1)))
+  const unit = freq === 'custom' ? repeat.unit ?? 'day' : null
+
+  // Hourly
+  if (freq === 'hourly' || (freq === 'custom' && unit === 'hour')) {
+    const stepMs = (freq === 'hourly' ? 1 : interval) * 3_600_000
+    const steps = Math.ceil((nowMs - baseMs) / stepMs)
+    return new Date(baseMs + steps * stepMs).toISOString()
+  }
+
+  // Daily
+  if (freq === 'daily' || (freq === 'custom' && unit === 'day')) {
+    const stepDays = freq === 'daily' ? 1 : interval
+    const approxSteps = Math.max(0, Math.floor((nowMs - baseMs) / (stepDays * 86_400_000)) - 1)
+    const candidate = new Date(base)
+    candidate.setDate(candidate.getDate() + approxSteps * stepDays)
+    for (let i = 0; i < 8 && candidate.getTime() < nowMs; i++) {
+      candidate.setDate(candidate.getDate() + stepDays)
+    }
+    return candidate.toISOString()
+  }
+
+  // Weekdays (Mon–Fri)
+  if (freq === 'weekdays') {
+    const nowDate = new Date(nowMs)
+    const candidate = new Date(
+      nowDate.getFullYear(),
+      nowDate.getMonth(),
+      nowDate.getDate(),
+      base.getHours(),
+      base.getMinutes(),
+      base.getSeconds(),
+      0,
+    )
+    if (candidate.getTime() < baseMs) candidate.setTime(baseMs)
+    for (let i = 0; i < 10; i++) {
+      const dow = candidate.getDay()
+      if (candidate.getTime() >= nowMs && dow >= 1 && dow <= 5) {
+        return candidate.toISOString()
+      }
+      candidate.setDate(candidate.getDate() + 1)
+    }
+    return candidate.toISOString()
+  }
+
+  // Weekly / Custom Weekly
+  if (freq === 'weekly' || (freq === 'custom' && unit === 'week')) {
+    const stepWeeks = freq === 'weekly' ? 1 : interval
+    const wdays =
+      freq === 'custom' && repeat.weekdays && repeat.weekdays.length > 0
+        ? Array.from(new Set(repeat.weekdays)).filter((d) => d >= 0 && d <= 6).sort((a, b) => a - b)
+        : null
+
+    if (!wdays || wdays.length === 0) {
+      const stepDays = stepWeeks * 7
+      const approxSteps = Math.max(0, Math.floor((nowMs - baseMs) / (stepDays * 86_400_000)) - 1)
+      const candidate = new Date(base)
+      candidate.setDate(candidate.getDate() + approxSteps * stepDays)
+      for (let i = 0; i < 8 && candidate.getTime() < nowMs; i++) {
+        candidate.setDate(candidate.getDate() + stepDays)
+      }
+      return candidate.toISOString()
+    }
+
+    // Align to week boundary of the base date (Sunday start)
+    const baseWeekStart = new Date(base.getFullYear(), base.getMonth(), base.getDate() - base.getDay())
+    const nowDate = new Date(nowMs)
+    const nowDayStart = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate())
+    const weeksDiff = Math.max(
+      0,
+      Math.floor((nowDayStart.getTime() - baseWeekStart.getTime()) / (7 * 86_400_000)),
+    )
+    const startBlock = Math.max(0, Math.floor(weeksDiff / stepWeeks) - 1)
+
+    for (let block = startBlock; block < startBlock + 6; block++) {
+      for (const dow of wdays) {
+        const c = new Date(
+          baseWeekStart.getFullYear(),
+          baseWeekStart.getMonth(),
+          baseWeekStart.getDate() + block * stepWeeks * 7 + dow,
+          base.getHours(),
+          base.getMinutes(),
+          base.getSeconds(),
+          0,
+        )
+        if (c.getTime() >= baseMs && c.getTime() >= nowMs) {
+          return c.toISOString()
+        }
+      }
+    }
+    return targetIso
+  }
+
+  // Monthly / Custom Monthly
+  if (freq === 'monthly' || (freq === 'custom' && unit === 'month')) {
+    const stepMonths = freq === 'monthly' ? 1 : interval
+    const nowDate = new Date(nowMs)
+    const rawDiff =
+      (nowDate.getFullYear() - base.getFullYear()) * 12 + (nowDate.getMonth() - base.getMonth())
+    let n = Math.max(0, Math.floor(rawDiff / stepMonths) - 1)
+    for (let i = 0; i < 8; i++) {
+      const c = addMonthsClamped(base, (n + i) * stepMonths)
+      if (c.getTime() >= nowMs) return c.toISOString()
+    }
+    return addMonthsClamped(base, (n + 1) * stepMonths).toISOString()
+  }
+
+  // Yearly / Custom Yearly
+  if (freq === 'yearly' || (freq === 'custom' && unit === 'year')) {
+    const stepYears = freq === 'yearly' ? 1 : interval
+    const nowDate = new Date(nowMs)
+    const rawDiff = nowDate.getFullYear() - base.getFullYear()
+    const n = Math.max(0, Math.floor(rawDiff / stepYears) - 1)
+    for (let i = 0; i < 8; i++) {
+      const c = addYearsClamped(base, (n + i) * stepYears)
+      if (c.getTime() >= nowMs) return c.toISOString()
+    }
+    return addYearsClamped(base, (n + 1) * stepYears).toISOString()
+  }
+
+  return targetIso
+}
+
+/** Check whether a moment (including recurring ones) occurs on a given local calendar day */
+export function doesMomentOccurOnDay(
+  targetIso: string,
+  year: number,
+  month: number,
+  day: number,
+  repeat?: RepeatRule | null,
+): boolean {
+  const base = new Date(targetIso)
+  if (Number.isNaN(base.getTime())) return false
+  const baseDayMs = startOfLocalDay(base)
+  const cell = new Date(year, month, day)
+  const cellMs = cell.getTime()
+
+  // Always match the exact anchor date
+  if (cellMs === baseDayMs) return true
+  if (!repeat || repeat.frequency === 'none') return false
+  if (cellMs < baseDayMs) return false
+
+  const diffDays = Math.round((cellMs - baseDayMs) / 86_400_000)
+  const freq = repeat.frequency
+  const interval = Math.max(1, Math.min(365, Math.floor(repeat.interval ?? 1)))
+  const unit = freq === 'custom' ? repeat.unit ?? 'day' : null
+
+  if (freq === 'hourly' || (freq === 'custom' && unit === 'hour')) {
+    // Show on every day once started
+    return true
+  }
+  if (freq === 'daily') return true
+  if (freq === 'custom' && unit === 'day') return diffDays % interval === 0
+  if (freq === 'weekdays') {
+    const dow = cell.getDay()
+    return dow >= 1 && dow <= 5
+  }
+  if (freq === 'weekly') return diffDays % 7 === 0
+  if (freq === 'custom' && unit === 'week') {
+    const baseWeekStart = new Date(base.getFullYear(), base.getMonth(), base.getDate() - base.getDay()).getTime()
+    const cellWeekStart = new Date(year, month, day - cell.getDay()).getTime()
+    const weekIndex = Math.round((cellWeekStart - baseWeekStart) / (7 * 86_400_000))
+    if (weekIndex < 0 || weekIndex % interval !== 0) return false
+    if (repeat.weekdays && repeat.weekdays.length > 0) {
+      return repeat.weekdays.includes(cell.getDay())
+    }
+    return cell.getDay() === base.getDay()
+  }
+  if (freq === 'monthly' || (freq === 'custom' && unit === 'month')) {
+    const stepMonths = freq === 'monthly' ? 1 : interval
+    const mDiff = (year - base.getFullYear()) * 12 + (month - base.getMonth())
+    if (mDiff < 0 || mDiff % stepMonths !== 0) return false
+    const lastDay = new Date(year, month + 1, 0).getDate()
+    return day === Math.min(base.getDate(), lastDay)
+  }
+  if (freq === 'yearly' || (freq === 'custom' && unit === 'year')) {
+    const stepYears = freq === 'yearly' ? 1 : interval
+    const yDiff = year - base.getFullYear()
+    if (yDiff < 0 || yDiff % stepYears !== 0) return false
+    if (month !== base.getMonth()) return false
+    const lastDay = new Date(year, month + 1, 0).getDate()
+    return day === Math.min(base.getDate(), lastDay)
+  }
+  return false
 }

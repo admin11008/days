@@ -10,8 +10,8 @@ import {
 } from 'lucide-react'
 import { YouTubeIcon } from './Icons'
 import type { Folder, MomentItem } from '../types'
-import { calculateTimeDiff, formatReadableDate, pad2 } from '../lib/timeUtils'
-import { StatusBadge } from './CountdownDisplay'
+import { calculateTimeDiff, formatReadableDate, getEffectiveTargetDate, pad2 } from '../lib/timeUtils'
+import { RepeatBadge, StatusBadge } from './CountdownDisplay'
 
 interface MomentTableProps {
   moments: MomentItem[]
@@ -54,11 +54,13 @@ export function MomentTable({
       let res = 0
       if (sortCol === 'title') res = a.title.localeCompare(b.title)
       else if (sortCol === 'date')
-        res = new Date(a.targetDate).getTime() - new Date(b.targetDate).getTime()
+        res =
+          new Date(getEffectiveTargetDate(a.targetDate, now, a.repeat)).getTime() -
+          new Date(getEffectiveTargetDate(b.targetDate, now, b.repeat)).getTime()
       else if (sortCol === 'diff')
         res =
-          Math.abs(new Date(a.targetDate).getTime() - now) -
-          Math.abs(new Date(b.targetDate).getTime() - now)
+          Math.abs(new Date(getEffectiveTargetDate(a.targetDate, now, a.repeat)).getTime() - now) -
+          Math.abs(new Date(getEffectiveTargetDate(b.targetDate, now, b.repeat)).getTime() - now)
       else if (sortCol === 'folder') {
         const fa = (a.folderId && folderMap.get(a.folderId)?.name) || 'zzz'
         const fb = (b.folderId && folderMap.get(b.folderId)?.name) || 'zzz'
@@ -108,7 +110,8 @@ export function MomentTable({
           </thead>
           <tbody className="divide-y divide-slate-200/50 dark:divide-white/8">
             {rows.map((m) => {
-              const b = calculateTimeDiff(m.targetDate, now, m.startDate)
+              const effectiveTarget = getEffectiveTargetDate(m.targetDate, now, m.repeat)
+              const b = calculateTimeDiff(effectiveTarget, now, m.startDate)
               const folder = m.folderId ? folderMap.get(m.folderId) : undefined
               const photos = m.media.filter((x) => x.kind === 'image').length
               const videos = m.media.filter((x) => x.kind === 'video').length
@@ -137,7 +140,10 @@ export function MomentTable({
                     </div>
                   </td>
                   <td className="px-4 py-3.5">
-                    <StatusBadge breakdown={b} />
+                    <div className="flex flex-wrap items-center gap-1">
+                      <StatusBadge breakdown={b} />
+                      <RepeatBadge repeat={m.repeat} />
+                    </div>
                   </td>
                   <td className="px-4 py-3.5 whitespace-nowrap">
                     <span
@@ -154,7 +160,7 @@ export function MomentTable({
                     </span>
                   </td>
                   <td className="px-4 py-3.5 text-xs font-medium whitespace-nowrap text-slate-700 dark:text-slate-300">
-                    {formatReadableDate(m.targetDate, m.includeTime)}
+                    {formatReadableDate(effectiveTarget, m.includeTime)}
                   </td>
                   <td className="px-4 py-3.5 whitespace-nowrap">
                     {folder ? (

@@ -9,8 +9,14 @@ import {
   Sparkles,
 } from 'lucide-react'
 import type { Folder, MomentItem } from '../types'
-import { calculateTimeDiff, formatReadableDate, pad2 } from '../lib/timeUtils'
-import { CountdownDisplay, StatusBadge } from './CountdownDisplay'
+import {
+  calculateTimeDiff,
+  doesMomentOccurOnDay,
+  formatReadableDate,
+  getEffectiveTargetDate,
+  pad2,
+} from '../lib/timeUtils'
+import { CountdownDisplay, RepeatBadge, StatusBadge } from './CountdownDisplay'
 
 interface MomentCalendarProps {
   moments: MomentItem[]
@@ -48,47 +54,6 @@ export function MomentCalendar({
 
   const folderMap = useMemo(() => new Map(folders.map((f) => [f.id, f])), [folders])
 
-  // Group moments by local YYYY-MM-DD
-  const byDay = useMemo(() => {
-    const map = new Map<string, MomentItem[]>()
-    for (const m of moments) {
-      const d = new Date(m.targetDate)
-      if (Number.isNaN(d.getTime())) continue
-      const key = dateKey(d.getFullYear(), d.getMonth(), d.getDate())
-      const list = map.get(key) || []
-      list.push(m)
-      map.set(key, list)
-    }
-    return map
-  }, [moments])
-
-  // 12-month tracker counts for the visible year
-  const monthCounts = useMemo(() => {
-    const counts = Array.from({ length: 12 }, () => ({ upcoming: 0, past: 0 }))
-    for (const m of moments) {
-      const d = new Date(m.targetDate)
-      if (Number.isNaN(d.getTime()) || d.getFullYear() !== viewYear) continue
-      if (d.getTime() >= now) counts[d.getMonth()].upcoming += 1
-      else counts[d.getMonth()].past += 1
-    }
-    return counts
-  }, [moments, viewYear, now])
-
-  const maxMonthTotal = Math.max(1, ...monthCounts.map((c) => c.upcoming + c.past))
-  const currentMonthStats = monthCounts[viewMonth]
-
-  const nextUpcoming = useMemo(() => {
-    return moments
-      .filter((m) => new Date(m.targetDate).getTime() >= now)
-      .sort((a, b) => new Date(a.targetDate).getTime() - new Date(b.targetDate).getTime())[0]
-  }, [moments, now])
-
-  const lastPast = useMemo(() => {
-    return moments
-      .filter((m) => new Date(m.targetDate).getTime() < now)
-      .sort((a, b) => new Date(b.targetDate).getTime() - new Date(a.targetDate).getTime())[0]
-  }, [moments, now])
-
   const cells = useMemo(() => {
     const firstDay = new Date(viewYear, viewMonth, 1).getDay()
     const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate()
@@ -112,6 +77,51 @@ export function MomentCalendar({
     }
     return list
   }, [viewYear, viewMonth])
+
+  // Group moments by local YYYY-MM-DD (including projected occurrences for repeating moments)
+  const byDay = useMemo(() => {
+    const map = new Map<string, MomentItem[]>()
+    for (const cell of cells) {
+      for (const m of moments) {
+        if (doesMomentOccurOnDay(m.targetDate, cell.year, cell.month, cell.day, m.repeat)) {
+          const list = map.get(cell.key) || []
+          list.push(m)
+          map.set(cell.key, list)
+        }
+      }
+    }
+    return map
+  }, [moments, cells])
+
+  // 12-month tracker counts for the visible year
+  const monthCounts = useMemo(() => {
+    const counts = Array.from({ length: 12 }, () => ({ upcoming: 0, past: 0 }))
+    for (const m of moments) {
+      const eff = getEffectiveTargetDate(m.targetDate, now, m.repeat)
+      const d = new Date(eff)
+      if (Number.isNaN(d.getTime()) || d.getFullYear() !== viewYear) continue
+      if (d.getTime() >= now) counts[d.getMonth()].upcoming += 1
+      else counts[d.getMonth()].past += 1
+    }
+    return counts
+  }, [moments, viewYear, now])
+
+  const maxMonthTotal = Math.max(1, ...monthCounts.map((c) => c.upcoming + c.past))
+  const currentMonthStats = monthCounts[viewMonth]
+
+  const nextUpcoming = useMemo(() => {
+    return moments
+      .map((m) => ({ m, eff: getEffectiveTargetDate(m.targetDate, now, m.repeat) }))
+      .filter((x) => new Date(x.eff).getTime() >= now)
+      .sort((a, b) => new Date(a.eff).getTime() - new Date(b.eff).getTime())[0]
+  }, [moments, now])
+
+  const lastPast = useMemo(() => {
+    return moments
+      .map((m) => ({ m, eff: getEffectiveTargetDate(m.targetDate, now, m.repeat) }))
+      .filter((x) => new Date(x.eff).getTime() < now)
+      .sort((a, b) => new Date(b.eff).getTime() - new Date(a.eff).getTime())[0]
+  }, [moments, now])
 
   const selectedMoments = byDay.get(selectedKey) || []
   const todayKey = dateKey(today.getFullYear(), today.getMonth(), today.getDate())
@@ -172,7 +182,7 @@ export function MomentCalendar({
         {/* Next Upcoming live tracker */}
         <button
           type="button"
-          onClick={() => nextUpcoming && onOpen(nextUpcoming)}
+          onClick={() => nextUpcoming && onOpen(nextUpcoming.m)}
           className="glass-panel cursor-pointer rounded-2xl p-4 text-left transition hover:-translate-y-0.5 hover:shadow-xl disabled:cursor-default"
           disabled={!nextUpcoming}
         >
@@ -182,10 +192,10 @@ export function MomentCalendar({
           {nextUpcoming ? (
             <>
               <p className="mt-1 truncate text-sm font-bold text-slate-900 dark:text-white">
-                {nextUpcoming.title}
+                {nextUpcoming.m.title}
               </p>
               <div className="mt-1">
-                <CountdownDisplay targetDate={nextUpcoming.targetDate} now={now} variant="pill" />
+                <CountdownDisplay targetDate={nextUpcoming.eff} now={now} variant="pill" />
               </div>
             </>
           ) : (
@@ -196,7 +206,7 @@ export function MomentCalendar({
         {/* Recent Past live tracker */}
         <button
           type="button"
-          onClick={() => lastPast && onOpen(lastPast)}
+          onClick={() => lastPast && onOpen(lastPast.m)}
           className="glass-panel cursor-pointer rounded-2xl p-4 text-left transition hover:-translate-y-0.5 hover:shadow-xl disabled:cursor-default"
           disabled={!lastPast}
         >
@@ -206,10 +216,10 @@ export function MomentCalendar({
           {lastPast ? (
             <>
               <p className="mt-1 truncate text-sm font-bold text-slate-900 dark:text-white">
-                {lastPast.title}
+                {lastPast.m.title}
               </p>
               <div className="mt-1">
-                <CountdownDisplay targetDate={lastPast.targetDate} now={now} variant="pill" />
+                <CountdownDisplay targetDate={lastPast.eff} now={now} variant="pill" />
               </div>
             </>
           ) : (
@@ -485,7 +495,8 @@ export function MomentCalendar({
           ) : (
             <div className="space-y-3 xl:overflow-y-auto">
               {selectedMoments.map((m) => {
-                const b = calculateTimeDiff(m.targetDate, now, m.startDate)
+                const eff = getEffectiveTargetDate(m.targetDate, now, m.repeat)
+                const b = calculateTimeDiff(eff, now, m.startDate)
                 const folder = m.folderId ? folderMap.get(m.folderId) : undefined
                 return (
                   <button
@@ -495,7 +506,10 @@ export function MomentCalendar({
                     className="w-full cursor-pointer space-y-2.5 rounded-2xl border border-slate-200/70 bg-white/60 p-3.5 text-left transition hover:-translate-y-0.5 hover:shadow-lg dark:border-white/10 dark:bg-white/6"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <StatusBadge breakdown={b} />
+                      <div className="flex flex-wrap items-center gap-1">
+                        <StatusBadge breakdown={b} />
+                        <RepeatBadge repeat={m.repeat} />
+                      </div>
                       {folder && (
                         <span
                           className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold"
@@ -510,10 +524,10 @@ export function MomentCalendar({
                         {m.title}
                       </h4>
                       <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                        {formatReadableDate(m.targetDate, m.includeTime)}
+                        {formatReadableDate(eff, m.includeTime)}
                       </p>
                     </div>
-                    <CountdownDisplay targetDate={m.targetDate} now={now} variant="card" />
+                    <CountdownDisplay targetDate={eff} now={now} variant="card" />
                   </button>
                 )
               })}

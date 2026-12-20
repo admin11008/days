@@ -1,4 +1,29 @@
-import { calculateTimeDiff, pad2, type TimeBreakdown } from '../lib/timeUtils'
+import { Repeat } from 'lucide-react'
+import { calculateTimeDiff, formatRepeatLabel, pad2, type TimeBreakdown } from '../lib/timeUtils'
+import type { RepeatRule } from '../types'
+
+export function RepeatBadge({
+  repeat,
+  onCover = false,
+}: {
+  repeat?: RepeatRule | null
+  onCover?: boolean
+}) {
+  const label = formatRepeatLabel(repeat)
+  if (!label) return null
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wide ${
+        onCover
+          ? 'bg-sky-500/25 text-sky-100 ring-1 ring-sky-300/40 backdrop-blur-md'
+          : 'bg-sky-500/15 text-sky-700 ring-1 ring-sky-500/25 dark:text-sky-300 dark:ring-sky-400/25'
+      }`}
+    >
+      <Repeat className="h-2.5 w-2.5" />
+      {label}
+    </span>
+  )
+}
 
 interface CountdownDisplayProps {
   targetDate: string

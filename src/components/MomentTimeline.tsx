@@ -1,8 +1,8 @@
 import { motion } from 'framer-motion'
 import { Calendar, Sparkles } from 'lucide-react'
 import type { Folder, MomentItem } from '../types'
-import { calculateTimeDiff, formatReadableDate } from '../lib/timeUtils'
-import { CountdownDisplay, StatusBadge } from './CountdownDisplay'
+import { calculateTimeDiff, formatReadableDate, getEffectiveTargetDate } from '../lib/timeUtils'
+import { CountdownDisplay, RepeatBadge, StatusBadge } from './CountdownDisplay'
 
 interface MomentTimelineProps {
   moments: MomentItem[]
@@ -14,14 +14,19 @@ interface MomentTimelineProps {
 export function MomentTimeline({ moments, folders, now, onOpen }: MomentTimelineProps) {
   const folderMap = new Map(folders.map((f) => [f.id, f]))
 
-  const sorted = [...moments].sort(
-    (a, b) => new Date(a.targetDate).getTime() - new Date(b.targetDate).getTime(),
-  )
-  const past = sorted.filter((m) => new Date(m.targetDate).getTime() < now)
-  const upcoming = sorted.filter((m) => new Date(m.targetDate).getTime() >= now)
+  const withEffective = moments.map((m) => ({
+    moment: m,
+    effectiveTarget: getEffectiveTargetDate(m.targetDate, now, m.repeat),
+  }))
 
-  const renderNode = (m: MomentItem, side: 'past' | 'future') => {
-    const b = calculateTimeDiff(m.targetDate, now, m.startDate)
+  const sorted = [...withEffective].sort(
+    (a, b) => new Date(a.effectiveTarget).getTime() - new Date(b.effectiveTarget).getTime(),
+  )
+  const past = sorted.filter((x) => new Date(x.effectiveTarget).getTime() < now)
+  const upcoming = sorted.filter((x) => new Date(x.effectiveTarget).getTime() >= now)
+
+  const renderNode = ({ moment: m, effectiveTarget }: { moment: MomentItem; effectiveTarget: string }, side: 'past' | 'future') => {
+    const b = calculateTimeDiff(effectiveTarget, now, m.startDate)
     const folder = m.folderId ? folderMap.get(m.folderId) : undefined
     return (
       <motion.div
@@ -48,6 +53,7 @@ export function MomentTimeline({ moments, folders, now, onOpen }: MomentTimeline
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge breakdown={b} />
+              <RepeatBadge repeat={m.repeat} />
               {folder && (
                 <span
                   className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold"
@@ -62,11 +68,11 @@ export function MomentTimeline({ moments, folders, now, onOpen }: MomentTimeline
             </h3>
             <p className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
               <Calendar className="h-3 w-3" />
-              {formatReadableDate(m.targetDate, m.includeTime)}
+              {formatReadableDate(effectiveTarget, m.includeTime)}
             </p>
           </div>
           <div className="shrink-0 rounded-xl bg-slate-900/5 px-3 py-2 dark:bg-white/6">
-            <CountdownDisplay targetDate={m.targetDate} now={now} variant="compact" />
+            <CountdownDisplay targetDate={effectiveTarget} now={now} variant="compact" />
           </div>
         </button>
       </motion.div>

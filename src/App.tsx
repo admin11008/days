@@ -5,7 +5,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { ThemeProvider } from './contexts/ThemeContext'
 import { useNow } from './hooks/useNow'
 import { useMoments } from './hooks/useMoments'
-import { isSameLocalDay } from './lib/timeUtils'
+import { getEffectiveTargetDate, isSameLocalDay } from './lib/timeUtils'
 import { FOLDER_COLORS, FOLDER_EMOJIS } from './lib/seedData'
 import type {
   Folder,
@@ -85,11 +85,17 @@ function Dashboard() {
 
   // Quick summary KPI counts
   const upcomingCount = useMemo(
-    () => store.moments.filter((m) => new Date(m.targetDate).getTime() >= now).length,
+    () =>
+      store.moments.filter(
+        (m) => new Date(getEffectiveTargetDate(m.targetDate, now, m.repeat)).getTime() >= now,
+      ).length,
     [store.moments, now],
   )
   const pastCount = useMemo(
-    () => store.moments.filter((m) => new Date(m.targetDate).getTime() < now).length,
+    () =>
+      store.moments.filter(
+        (m) => new Date(getEffectiveTargetDate(m.targetDate, now, m.repeat)).getTime() < now,
+      ).length,
     [store.moments, now],
   )
 
@@ -106,10 +112,11 @@ function Dashboard() {
 
       // Smart filter (when no folder selected)
       if (!selectedFolderId) {
-        const ms = new Date(m.targetDate).getTime()
+        const eff = getEffectiveTargetDate(m.targetDate, now, m.repeat)
+        const ms = new Date(eff).getTime()
         if (selectedSmart === 'upcoming' && ms < now) return false
         if (selectedSmart === 'past' && ms >= now) return false
-        if (selectedSmart === 'today' && !isSameLocalDay(m.targetDate, now)) return false
+        if (selectedSmart === 'today' && !isSameLocalDay(eff, now)) return false
         if (selectedSmart === 'pinned' && !m.pinned) return false
         if (selectedSmart === 'media' && m.media.length === 0 && m.links.length === 0) return false
       }
@@ -137,8 +144,8 @@ function Dashboard() {
     // Sort (always keep pinned first!)
     filtered.sort((a, b) => {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
-      const ta = new Date(a.targetDate).getTime()
-      const tb = new Date(b.targetDate).getTime()
+      const ta = new Date(getEffectiveTargetDate(a.targetDate, now, a.repeat)).getTime()
+      const tb = new Date(getEffectiveTargetDate(b.targetDate, now, b.repeat)).getTime()
       switch (sort) {
         case 'closest':
           return Math.abs(ta - now) - Math.abs(tb - now)

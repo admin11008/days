@@ -7,6 +7,7 @@ import {
   Link2,
   Pin,
   Plus,
+  Repeat,
   Sparkles,
   Trash2,
   Upload,
@@ -16,8 +17,18 @@ import {
   Tag,
 } from 'lucide-react'
 import { YouTubeIcon } from './Icons'
-import type { EmbedLink, Folder, MediaItem, MomentItem } from '../types'
+import type {
+  EmbedLink,
+  Folder,
+  MediaItem,
+  MomentItem,
+  RepeatCustomUnit,
+  RepeatFrequency,
+  RepeatRule,
+} from '../types'
 import {
+  formatRepeatLabel,
+  getEffectiveTargetDate,
   parseEmbedLink,
   toDateOnlyLocalValue,
   toDateTimeLocalValue,
@@ -140,6 +151,12 @@ export function MomentEditorModal({
   const [links, setLinks] = useState<EmbedLink[]>(initial?.links ?? [])
   const [tagsInput, setTagsInput] = useState((initial?.tags ?? []).join(', '))
 
+  // Repeat / recurrence state
+  const [repeatFreq, setRepeatFreq] = useState<RepeatFrequency>(initial?.repeat?.frequency ?? 'none')
+  const [repeatInterval, setRepeatInterval] = useState<number>(initial?.repeat?.interval ?? 1)
+  const [repeatUnit, setRepeatUnit] = useState<RepeatCustomUnit>(initial?.repeat?.unit ?? 'day')
+  const [repeatWeekdays, setRepeatWeekdays] = useState<number[]>(initial?.repeat?.weekdays ?? [])
+
   // Add link inputs
   const [newLinkUrl, setNewLinkUrl] = useState('')
   const [newLinkTitle, setNewLinkTitle] = useState('')
@@ -159,6 +176,29 @@ export function MomentEditorModal({
     const d = new Date(includeTime ? targetInput : `${targetInput}T00:00:00`)
     return Number.isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString()
   })()
+
+  const computedRepeat: RepeatRule | null =
+    repeatFreq === 'none'
+      ? null
+      : repeatFreq === 'custom'
+        ? {
+            frequency: 'custom',
+            interval: Math.max(1, Math.min(365, Math.floor(repeatInterval) || 1)),
+            unit: repeatUnit,
+            ...(repeatUnit === 'week' && repeatWeekdays.length > 0
+              ? { weekdays: [...repeatWeekdays].sort((a, b) => a - b) }
+              : {}),
+          }
+        : { frequency: repeatFreq }
+
+  const previewTargetIso = getEffectiveTargetDate(computedTargetIso, now, computedRepeat)
+  const repeatLabel = formatRepeatLabel(computedRepeat)
+
+  const toggleRepeatWeekday = (dayIdx: number) => {
+    setRepeatWeekdays((prev) =>
+      prev.includes(dayIdx) ? prev.filter((d) => d !== dayIdx) : [...prev, dayIdx],
+    )
+  }
 
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return
@@ -243,6 +283,7 @@ export function MomentEditorModal({
         targetDate: computedTargetIso,
         includeTime,
         startDate: startIso,
+        repeat: computedRepeat,
         folderId,
         pinned,
         cover,
@@ -297,10 +338,18 @@ export function MomentEditorModal({
         <form onSubmit={handleSubmit} className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
           {/* Live calculation preview banner */}
           <div className="rounded-2xl bg-gradient-to-r from-indigo-600/90 via-purple-600/90 to-emerald-600/85 p-4 text-white shadow-lg">
-            <p className="mb-2 text-[11px] font-bold tracking-widest text-white/80 uppercase">
-              Live Preview
-            </p>
-            <CountdownDisplay targetDate={computedTargetIso} now={now} variant="card" onCover />
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <p className="text-[11px] font-bold tracking-widest text-white/80 uppercase">
+                Live Preview
+              </p>
+              {repeatLabel && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-bold text-white backdrop-blur-sm">
+                  <Repeat className="h-3 w-3" />
+                  {repeatLabel}
+                </span>
+              )}
+            </div>
+            <CountdownDisplay targetDate={previewTargetIso} now={now} variant="card" onCover />
           </div>
 
           {/* Title */}
@@ -395,6 +444,120 @@ export function MomentEditorModal({
                 </select>
               )}
             </div>
+          </div>
+
+          {/* Repeat / Recurrence */}
+          <div className="space-y-2.5 rounded-2xl border border-slate-200/70 bg-slate-900/3 p-3.5 dark:border-white/10 dark:bg-white/4">
+            <div className="flex items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
+                <Repeat className="h-3.5 w-3.5 text-sky-500" />
+                Repeat
+              </label>
+              {repeatLabel && (
+                <span className="text-[11px] font-semibold text-sky-600 dark:text-sky-300">
+                  {repeatLabel}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  { id: 'none', label: 'Never' },
+                  { id: 'hourly', label: 'Hour' },
+                  { id: 'daily', label: 'Day' },
+                  { id: 'weekdays', label: 'Weekday' },
+                  { id: 'weekly', label: 'Week' },
+                  { id: 'monthly', label: 'Month' },
+                  { id: 'yearly', label: 'Year' },
+                  { id: 'custom', label: 'Custom' },
+                ] as Array<{ id: RepeatFrequency; label: string }>
+              ).map((opt) => {
+                const active = repeatFreq === opt.id
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setRepeatFreq(opt.id)}
+                    className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                      active
+                        ? 'bg-gradient-to-r from-sky-500 to-indigo-600 text-white shadow-sm'
+                        : 'bg-white/75 text-slate-700 ring-1 ring-slate-300/70 hover:bg-white dark:bg-white/8 dark:text-slate-200 dark:ring-white/15 dark:hover:bg-white/15'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+            </div>
+
+            {repeatFreq === 'custom' && (
+              <div className="space-y-3 border-t border-slate-200/70 pt-3 dark:border-white/10">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  <span>Every</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={365}
+                    value={repeatInterval}
+                    onChange={(e) =>
+                      setRepeatInterval(Math.max(1, Math.min(365, Math.floor(Number(e.target.value) || 1))))
+                    }
+                    className="font-mono-num w-16 rounded-xl border border-slate-300/80 bg-white/90 px-2.5 py-1.5 text-center text-xs font-bold text-slate-900 outline-none focus:border-indigo-500 dark:border-white/15 dark:bg-white/10 dark:text-white"
+                    aria-label="Repeat interval"
+                  />
+                  <select
+                    value={repeatUnit}
+                    onChange={(e) => setRepeatUnit(e.target.value as RepeatCustomUnit)}
+                    className="rounded-xl border border-slate-300/80 bg-white/90 px-3 py-1.5 text-xs font-semibold text-slate-900 outline-none focus:border-indigo-500 dark:border-white/15 dark:bg-white/10 dark:text-white"
+                    aria-label="Repeat unit"
+                  >
+                    <option value="hour" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-white">
+                      {repeatInterval === 1 ? 'Hour' : 'Hours'}
+                    </option>
+                    <option value="day" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-white">
+                      {repeatInterval === 1 ? 'Day' : 'Days'}
+                    </option>
+                    <option value="week" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-white">
+                      {repeatInterval === 1 ? 'Week' : 'Weeks'}
+                    </option>
+                    <option value="month" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-white">
+                      {repeatInterval === 1 ? 'Month' : 'Months'}
+                    </option>
+                    <option value="year" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-white">
+                      {repeatInterval === 1 ? 'Year' : 'Years'}
+                    </option>
+                  </select>
+                </div>
+
+                {repeatUnit === 'week' && (
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                      On days (optional):
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((dLabel, idx) => {
+                        const selected = repeatWeekdays.includes(idx)
+                        return (
+                          <button
+                            key={dLabel}
+                            type="button"
+                            onClick={() => toggleRepeatWeekday(idx)}
+                            className={`cursor-pointer rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition ${
+                              selected
+                                ? 'bg-indigo-600 text-white shadow-sm'
+                                : 'bg-white/75 text-slate-600 ring-1 ring-slate-300/70 hover:bg-white dark:bg-white/8 dark:text-slate-300 dark:ring-white/15'
+                            }`}
+                          >
+                            {dLabel}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Optional progress bar start date + Pin */}

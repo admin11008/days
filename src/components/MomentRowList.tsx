@@ -2,8 +2,8 @@ import { motion } from 'framer-motion'
 import { Calendar, Film, Image as ImageIcon, Link2, Pencil, Pin, Trash2 } from 'lucide-react'
 import { YouTubeIcon } from './Icons'
 import type { Folder, MomentItem } from '../types'
-import { calculateTimeDiff, formatReadableDate } from '../lib/timeUtils'
-import { CountdownDisplay, StatusBadge } from './CountdownDisplay'
+import { calculateTimeDiff, formatReadableDate, getEffectiveTargetDate } from '../lib/timeUtils'
+import { CountdownDisplay, RepeatBadge, StatusBadge } from './CountdownDisplay'
 import { useMomentCover } from './MediaEmbed'
 
 interface MomentRowListProps {
@@ -26,7 +26,8 @@ export function MomentRowList({
   onTogglePin,
 }: MomentRowListProps) {
   const cover = useMomentCover(moment)
-  const breakdown = calculateTimeDiff(moment.targetDate, now, moment.startDate)
+  const effectiveTarget = getEffectiveTargetDate(moment.targetDate, now, moment.repeat)
+  const breakdown = calculateTimeDiff(effectiveTarget, now, moment.startDate)
   const photoCount = moment.media.filter((m) => m.kind === 'image').length
   const videoCount = moment.media.filter((m) => m.kind === 'video').length
   const ytCount = moment.links.filter((l) => l.platform === 'youtube').length
@@ -65,6 +66,7 @@ export function MomentRowList({
             {moment.title}
           </h3>
           <StatusBadge breakdown={breakdown} />
+          <RepeatBadge repeat={moment.repeat} />
           {folder && (
             <span
               className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold"
@@ -77,7 +79,7 @@ export function MomentRowList({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
           <span className="inline-flex items-center gap-1">
             <Calendar className="h-3 w-3" />
-            {formatReadableDate(moment.targetDate, moment.includeTime)}
+            {formatReadableDate(effectiveTarget, moment.includeTime)}
           </span>
           {photoCount > 0 && (
             <span className="inline-flex items-center gap-1">
@@ -101,7 +103,7 @@ export function MomentRowList({
       <div className="flex items-center justify-between gap-4 sm:justify-end">
         <div className="rounded-xl bg-slate-900/5 px-3 py-2 dark:bg-white/6">
           <CountdownDisplay
-            targetDate={moment.targetDate}
+            targetDate={effectiveTarget}
             now={now}
             variant="compact"
           />

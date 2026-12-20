@@ -10,8 +10,8 @@ import {
 } from 'lucide-react'
 import { YouTubeIcon } from './Icons'
 import type { Folder, MomentItem } from '../types'
-import { calculateTimeDiff, formatReadableDate } from '../lib/timeUtils'
-import { CountdownDisplay, StatusBadge } from './CountdownDisplay'
+import { calculateTimeDiff, formatReadableDate, getEffectiveTargetDate } from '../lib/timeUtils'
+import { CountdownDisplay, RepeatBadge, StatusBadge } from './CountdownDisplay'
 import { useMomentCover } from './MediaEmbed'
 
 interface MomentCardProps {
@@ -34,7 +34,8 @@ export function MomentCardGrid({
   onTogglePin,
 }: MomentCardProps) {
   const cover = useMomentCover(moment)
-  const breakdown = calculateTimeDiff(moment.targetDate, now, moment.startDate)
+  const effectiveTarget = getEffectiveTargetDate(moment.targetDate, now, moment.repeat)
+  const breakdown = calculateTimeDiff(effectiveTarget, now, moment.startDate)
   const photoCount = moment.media.filter((m) => m.kind === 'image').length
   const videoCount = moment.media.filter((m) => m.kind === 'video').length
   const ytCount = moment.links.filter((l) => l.platform === 'youtube').length
@@ -76,6 +77,7 @@ export function MomentCardGrid({
         <div className="flex items-start justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <StatusBadge breakdown={breakdown} onCover />
+            <RepeatBadge repeat={moment.repeat} onCover />
             {folder && (
               <span
                 className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-white ring-1 ring-white/25 backdrop-blur-md"
@@ -137,7 +139,7 @@ export function MomentCardGrid({
         {/* Bottom: Live Countdown + Progress + Date & Media Badges */}
         <div className="space-y-3">
           <CountdownDisplay
-            targetDate={moment.targetDate}
+            targetDate={effectiveTarget}
             now={now}
             startDate={moment.startDate}
             variant="card"
@@ -163,7 +165,7 @@ export function MomentCardGrid({
             <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
               <Calendar className="h-3 w-3 shrink-0 opacity-75" />
               <span className="truncate">
-                {formatReadableDate(moment.targetDate, moment.includeTime)}
+                {formatReadableDate(effectiveTarget, moment.includeTime)}
               </span>
             </span>
 

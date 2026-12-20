@@ -19,8 +19,9 @@ import {
   calculateTimeDiff,
   formatReadableDate,
   formatSummaryLine,
+  getEffectiveTargetDate,
 } from '../lib/timeUtils'
-import { CountdownDisplay, StatusBadge } from './CountdownDisplay'
+import { CountdownDisplay, RepeatBadge, StatusBadge } from './CountdownDisplay'
 import { EmbedLinkCard, UploadedMediaCard, useMomentCover } from './MediaEmbed'
 
 interface MomentDetailModalProps {
@@ -47,14 +48,15 @@ export function MomentDetailModal({
   onMoveFolder,
 }: MomentDetailModalProps) {
   const cover = useMomentCover(moment)
-  const b = calculateTimeDiff(moment.targetDate, now, moment.startDate)
+  const effectiveTarget = getEffectiveTargetDate(moment.targetDate, now, moment.repeat)
+  const b = calculateTimeDiff(effectiveTarget, now, moment.startDate)
   const folder = moment.folderId ? folders.find((f) => f.id === moment.folderId) : undefined
   const [copied, setCopied] = useState(false)
   const [lightbox, setLightbox] = useState<{ url: string; item: MediaItem } | null>(null)
 
   const handleCopy = async () => {
     const text = `${moment.title} — ${formatSummaryLine(b)} (${formatReadableDate(
-      moment.targetDate,
+      effectiveTarget,
       moment.includeTime,
     )})`
     try {
@@ -102,6 +104,7 @@ export function MomentDetailModal({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusBadge breakdown={b} onCover />
+                  <RepeatBadge repeat={moment.repeat} onCover />
                   {folder && (
                     <span
                       className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-white ring-1 ring-white/25 backdrop-blur-md"
@@ -180,7 +183,7 @@ export function MomentDetailModal({
                 </h2>
                 <p className="mt-1.5 inline-flex items-center gap-2 text-xs font-medium text-white/80 sm:text-sm">
                   <Calendar className="h-4 w-4 opacity-75" />
-                  {formatReadableDate(moment.targetDate, moment.includeTime)}
+                  {formatReadableDate(effectiveTarget, moment.includeTime)}
                   <span>•</span>
                   <span>
                     {b.status === 'future'
@@ -193,7 +196,7 @@ export function MomentDetailModal({
               </div>
 
               {/* Hero Live Ticker */}
-              <CountdownDisplay targetDate={moment.targetDate} now={now} variant="hero" onCover />
+              <CountdownDisplay targetDate={effectiveTarget} now={now} variant="hero" onCover />
 
               {/* Optional progress bar */}
               {b.progressPct !== null && (

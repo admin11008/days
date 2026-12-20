@@ -28,6 +28,9 @@ service cloud.firestore {
     //   - media: list (required, max 100 items)
     //   - links: list (required, max 100 items)
     //   - tags: list (required, max 50 items)
+    //   - repeat: map | null (optional; keys: ['frequency', 'interval', 'unit', 'weekdays'],
+    //       required: ['frequency']; frequency enum, optional interval int 1..365,
+    //       optional unit enum, optional weekdays list max 7 items)
     //   - createdAt: number/int (required, immutable, epoch ms 0..99999999999999)
     //   - updatedAt: number/int (required, epoch ms 0..99999999999999)
     //
@@ -155,6 +158,33 @@ service cloud.firestore {
     // Domain Validators (called in BOTH create and update rules)
     // ===============================================================
 
+    // Validate repeat configuration map for moments
+    // Note: Firestore Rules CEL does not support iterating arbitrary-length lists
+    // for weekdays elements, so list type and max size (7) are enforced.
+    function isValidRepeatRule(val) {
+      let allowedKeys = ['frequency', 'interval', 'unit', 'weekdays'];
+      let validFrequencies = [
+        'none',
+        'hourly',
+        'daily',
+        'weekdays',
+        'weekly',
+        'monthly',
+        'yearly',
+        'custom'
+      ];
+      let validUnits = ['hour', 'day', 'week', 'month', 'year'];
+
+      return val is map &&
+        val.keys().hasOnly(allowedKeys) &&
+        val.keys().hasAll(['frequency']) &&
+        val.frequency is string &&
+        val.frequency in validFrequencies &&
+        (!('interval' in val) || (val.interval is int && val.interval >= 1 && val.interval <= 365)) &&
+        (!('unit' in val) || (val.unit is string && val.unit in validUnits)) &&
+        (!('weekdays' in val) || isValidList(val.weekdays, 7));
+    }
+
     function isValidMoment(data, momentId) {
       let allowedFields = [
         'id',
@@ -170,6 +200,7 @@ service cloud.firestore {
         'media',
         'links',
         'tags',
+        'repeat',
         'createdAt',
         'updatedAt'
       ];
@@ -201,6 +232,7 @@ service cloud.firestore {
         isValidList(data.media, 100) &&
         isValidList(data.links, 100) &&
         isValidList(data.tags, 50) &&
+        (!('repeat' in data) || data.repeat == null || isValidRepeatRule(data.repeat)) &&
         isValidTimestampMs(data.createdAt) &&
         isValidTimestampMs(data.updatedAt);
     }

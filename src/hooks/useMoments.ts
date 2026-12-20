@@ -97,6 +97,27 @@ function normalizeIsoDate(val: unknown, fallback?: string): string | undefined {
   return fallback
 }
 
+const REPEAT_FREQS = new Set(['none', 'hourly', 'daily', 'weekdays', 'weekly', 'monthly', 'yearly', 'custom'])
+const REPEAT_UNITS = new Set(['hour', 'day', 'week', 'month', 'year'])
+
+function sanitizeRepeat(repeat: MomentItem['repeat']): MomentItem['repeat'] {
+  if (!repeat || typeof repeat !== 'object' || !REPEAT_FREQS.has(repeat.frequency)) return null
+  if (repeat.frequency === 'none') return null
+  const out: NonNullable<MomentItem['repeat']> = { frequency: repeat.frequency }
+  if (repeat.frequency === 'custom') {
+    out.interval = Math.max(1, Math.min(365, Math.floor(Number(repeat.interval) || 1)))
+    out.unit = repeat.unit && REPEAT_UNITS.has(repeat.unit) ? repeat.unit : 'day'
+    if (out.unit === 'week' && Array.isArray(repeat.weekdays)) {
+      const cleanedDays = Array.from(new Set(repeat.weekdays))
+        .map((d) => Math.floor(Number(d)))
+        .filter((d) => Number.isFinite(d) && d >= 0 && d <= 6)
+        .sort((a, b) => a - b)
+      if (cleanedDays.length > 0) out.weekdays = cleanedDays.slice(0, 7)
+    }
+  }
+  return out
+}
+
 /** Normalize moment payload to guarantee strict Firestore schema compatibility */
 function sanitizeMomentForCloud(m: MomentItem): MomentItem {
   const safeTarget = normalizeIsoDate(m.targetDate, new Date().toISOString())!
@@ -104,6 +125,7 @@ function sanitizeMomentForCloud(m: MomentItem): MomentItem {
   const safeFolder = typeof m.folderId === 'string' && m.folderId.trim().length > 0 ? m.folderId.trim().slice(0, 128) : null
   const safeAccent = typeof m.accentColor === 'string' && m.accentColor.trim().length > 0 ? m.accentColor.trim().slice(0, 32) : undefined
   const safeCover = typeof m.cover === 'string' && m.cover.length <= 2048 ? m.cover : undefined
+  const safeRepeat = sanitizeRepeat(m.repeat)
 
   const cleaned = stripUndefined({
     id: String(m.id || crypto.randomUUID()).slice(0, 128),
@@ -112,6 +134,7 @@ function sanitizeMomentForCloud(m: MomentItem): MomentItem {
     targetDate: safeTarget,
     includeTime: Boolean(m.includeTime),
     ...(safeStart ? { startDate: safeStart } : {}),
+    ...(safeRepeat ? { repeat: safeRepeat } : { repeat: null }),
     folderId: safeFolder,
     pinned: Boolean(m.pinned),
     ...(safeCover !== undefined ? { cover: safeCover } : {}),
