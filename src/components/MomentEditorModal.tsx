@@ -112,10 +112,9 @@ export function MomentEditorModal({
   onQuickCreateFolder,
   onClose,
 }: MomentEditorModalProps) {
-  const defaultFuture = () => {
+  const defaultPresent = () => {
     const d = new Date()
-    d.setDate(d.getDate() + 14)
-    d.setHours(9, 0, 0, 0)
+    d.setSeconds(0, 0)
     return d.toISOString()
   }
 
@@ -123,7 +122,7 @@ export function MomentEditorModal({
   const [details, setDetails] = useState(initial?.details ?? '')
   const [includeTime, setIncludeTime] = useState(initial?.includeTime ?? true)
   const [targetInput, setTargetInput] = useState(() => {
-    const iso = initial?.targetDate ?? presetTargetDate ?? defaultFuture()
+    const iso = initial?.targetDate ?? presetTargetDate ?? defaultPresent()
     return (initial?.includeTime ?? true) ? toDateTimeLocalValue(iso) : toDateOnlyLocalValue(iso)
   })
   const [startInput, setStartInput] = useState(() =>

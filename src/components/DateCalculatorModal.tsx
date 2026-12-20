@@ -23,8 +23,7 @@ export function DateCalculatorModal({
 }: DateCalculatorModalProps) {
   const [dateInput, setDateInput] = useState(() => {
     const d = new Date()
-    d.setDate(d.getDate() + 30)
-    d.setHours(0, 0, 0, 0)
+    d.setSeconds(0, 0)
     return toDateTimeLocalValue(d.toISOString())
   })
   const [label, setLabel] = useState('')
