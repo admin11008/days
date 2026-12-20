@@ -1,5 +1,5 @@
 /* Day — service worker (offline app shell + fast asset cache + live update notifications) */
-const CACHE = 'day-cache-v3'
+const CACHE = 'day-cache-v4'
 const CORE = [
   '/',
   '/index.html',

@@ -24,7 +24,7 @@ interface WorkspaceData {
   moments: MomentItem[]
 }
 
-export type SyncStatus = 'local' | 'syncing' | 'live' | 'offline'
+export type SyncStatus = 'local' | 'syncing' | 'live' | 'offline' | 'error'
 
 const GUEST_UID = 'guest_workspace'
 
@@ -70,7 +70,7 @@ function loadWorkspace(uid: string): WorkspaceData {
   }
 }
 
-/** Firestore rejects `undefined` property values, so strip them recursively */
+/** Firestore rejects `undefined` values, so strip them recursively */
 function stripUndefined<T>(obj: T): T {
   if (Array.isArray(obj)) {
     return obj.map((item) => stripUndefined(item)) as unknown as T
@@ -85,6 +85,55 @@ function stripUndefined<T>(obj: T): T {
   return obj
 }
 
+/** Normalize moment payload to guarantee strict Firestore schema compatibility */
+function sanitizeMomentForCloud(m: MomentItem): MomentItem {
+  const cleaned = stripUndefined({
+    id: m.id,
+    title: String(m.title || 'Untitled').slice(0, 200),
+    details: String(m.details ?? '').slice(0, 10000),
+    targetDate: m.targetDate,
+    includeTime: Boolean(m.includeTime),
+    ...(m.startDate ? { startDate: m.startDate } : {}),
+    folderId: m.folderId ?? null,
+    pinned: Boolean(m.pinned),
+    ...(typeof m.cover === 'string' && m.cover.length <= 2048 ? { cover: m.cover } : {}),
+    ...(typeof m.accentColor === 'string' && m.accentColor.length >= 1 && m.accentColor.length <= 32
+      ? { accentColor: m.accentColor }
+      : {}),
+    media: Array.isArray(m.media) ? m.media.slice(0, 100) : [],
+    links: Array.isArray(m.links) ? m.links.slice(0, 100) : [],
+    tags: Array.isArray(m.tags) ? m.tags.slice(0, 50) : [],
+    createdAt: Number.isFinite(m.createdAt) ? m.createdAt : Date.now(),
+    updatedAt: Number.isFinite(m.updatedAt) ? m.updatedAt : Date.now(),
+  })
+  return cleaned as MomentItem
+}
+
+function sanitizeFolderForCloud(f: Folder): Folder {
+  return {
+    id: f.id,
+    name: String(f.name || 'Folder').slice(0, 100),
+    emoji: String(f.emoji || '📁').slice(0, 16),
+    color: String(f.color || '#6366f1').slice(0, 32),
+    createdAt: Number.isFinite(f.createdAt) ? f.createdAt : Date.now(),
+  }
+}
+
+function formatSyncError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err)
+  console.error('[Day Firestore Sync]', err)
+  if (msg.includes('permission-denied')) {
+    return 'Cloud sync permission denied. Please sign out and sign in again.'
+  }
+  if (msg.includes('invalid-argument')) {
+    return 'A moment could not be synced (invalid field format).'
+  }
+  if (msg.includes('unavailable') || msg.includes('network')) {
+    return 'Cloud sync temporarily offline. Changes will sync when back online.'
+  }
+  return msg
+}
+
 export function useMoments(uid: string | null, useCloudSync = false) {
   const [data, setData] = useState<WorkspaceData>(() =>
     uid ? loadWorkspace(uid) : { folders: [], moments: [] },
@@ -93,39 +142,58 @@ export function useMoments(uid: string | null, useCloudSync = false) {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(
     useCloudSync && uid && uid !== GUEST_UID && db ? 'syncing' : 'local',
   )
+  const [syncError, setSyncError] = useState<string | null>(null)
 
   const cloudActive = Boolean(useCloudSync && uid && uid !== GUEST_UID && db)
+
+  // Always keep a synchronous ref to the latest workspace data (avoids React 19 deferred updater bugs)
+  const dataRef = useRef<WorkspaceData>(data)
+  dataRef.current = data
+
+  // Snapshot of pre-cloud localStorage data taken BEFORE onSnapshot can overwrite it
+  const initialLocalRef = useRef<WorkspaceData>({ folders: [], moments: [] })
   const migratedRef = useRef<string | null>(null)
   const momentsReadyRef = useRef(false)
   const foldersReadyRef = useRef(false)
+  const serverSyncedRef = useRef(false)
 
   // Initial local load on user change
   useEffect(() => {
     if (!uid) {
-      setData({ folders: [], moments: [] })
+      const empty = { folders: [], moments: [] }
+      dataRef.current = empty
+      initialLocalRef.current = empty
+      setData(empty)
       setLoadedUid(null)
       setSyncStatus('local')
+      setSyncError(null)
       return
     }
-    setData(loadWorkspace(uid))
+    const local = loadWorkspace(uid)
+    dataRef.current = local
+    initialLocalRef.current = local
+    setData(local)
     setLoadedUid(uid)
+    setSyncError(null)
     migratedRef.current = null
     momentsReadyRef.current = false
     foldersReadyRef.current = false
+    serverSyncedRef.current = false
     if (!cloudActive) {
       setSyncStatus('local')
     }
   }, [uid, cloudActive])
 
-  // Persist local cache whenever data changes
+  // Persist local cache whenever data changes (only after initial cloud snapshot arrives when cloud sync is active)
   useEffect(() => {
     if (!uid || loadedUid !== uid) return
+    if (cloudActive && !serverSyncedRef.current) return
     try {
       localStorage.setItem(getStorageKey(uid), JSON.stringify(data))
     } catch {
       // ignore quota errors
     }
-  }, [data, uid, loadedUid])
+  }, [data, uid, loadedUid, cloudActive])
 
   // Cross-tab live sync for local / Guest workspaces via storage events
   useEffect(() => {
@@ -136,7 +204,9 @@ export function useMoments(uid: string | null, useCloudSync = false) {
       try {
         const parsed = JSON.parse(e.newValue) as Partial<WorkspaceData>
         if (Array.isArray(parsed.folders) && Array.isArray(parsed.moments)) {
-          setData({ folders: parsed.folders, moments: parsed.moments })
+          const next = { folders: parsed.folders, moments: parsed.moments }
+          dataRef.current = next
+          setData(next)
         }
       } catch {
         // ignore invalid payload
@@ -151,30 +221,37 @@ export function useMoments(uid: string | null, useCloudSync = false) {
     if (!cloudActive || !uid || !db) return
     const firestore = db
     setSyncStatus('syncing')
+    setSyncError(null)
 
     const momentsCol = collection(firestore, 'users', uid, 'moments')
     const foldersCol = collection(firestore, 'users', uid, 'folders')
 
-    const maybeMigrateLocalToCloud = async (cloudMomentsCount: number, cloudFoldersCount: number) => {
+    let latestMomentsFromServer = false
+    let latestFoldersFromServer = false
+    let latestMomentsCount = 0
+    let latestFoldersCount = 0
+
+    const maybeMigrateLocalToCloud = async () => {
       if (migratedRef.current === uid) return
-      if (!momentsReadyRef.current || !foldersReadyRef.current) return
+      if (!latestMomentsFromServer || !latestFoldersFromServer) return
       migratedRef.current = uid
 
-      // One-time seamless migration if cloud is brand new and this browser already has moments/folders
-      if (cloudMomentsCount === 0 && cloudFoldersCount === 0) {
-        const local = loadWorkspace(uid)
+      // One-time seamless migration if cloud is empty and this browser had pre-existing local data
+      if (latestMomentsCount === 0 && latestFoldersCount === 0) {
+        const local = initialLocalRef.current
         if (local.moments.length > 0 || local.folders.length > 0) {
           try {
             const batch = writeBatch(firestore)
             for (const f of local.folders) {
-              batch.set(doc(firestore, 'users', uid, 'folders', f.id), stripUndefined(f))
+              batch.set(doc(firestore, 'users', uid, 'folders', f.id), sanitizeFolderForCloud(f))
             }
             for (const m of local.moments) {
-              batch.set(doc(firestore, 'users', uid, 'moments', m.id), stripUndefined(m))
+              batch.set(doc(firestore, 'users', uid, 'moments', m.id), sanitizeMomentForCloud(m))
             }
             await batch.commit()
-          } catch {
-            // keep local safely if offline or rules not ready yet
+          } catch (err) {
+            setSyncStatus('error')
+            setSyncError(formatSyncError(err))
           }
         }
       }
@@ -182,12 +259,15 @@ export function useMoments(uid: string | null, useCloudSync = false) {
 
     const markStatus = (fromCache: boolean) => {
       if (momentsReadyRef.current && foldersReadyRef.current) {
-        setSyncStatus(fromCache && !navigator.onLine ? 'offline' : 'live')
+        if (!fromCache) {
+          serverSyncedRef.current = true
+          setSyncStatus('live')
+          setSyncError(null)
+        } else {
+          setSyncStatus(navigator.onLine ? 'syncing' : 'offline')
+        }
       }
     }
-
-    let latestMomentsCount = 0
-    let latestFoldersCount = 0
 
     const unsubMoments = onSnapshot(
       momentsCol,
@@ -198,14 +278,22 @@ export function useMoments(uid: string | null, useCloudSync = false) {
           .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
         latestMomentsCount = nextMoments.length
         momentsReadyRef.current = true
-        setData((prev) => ({ ...prev, moments: nextMoments }))
-        markStatus(snap.metadata.fromCache)
         if (!snap.metadata.fromCache) {
-          void maybeMigrateLocalToCloud(latestMomentsCount, latestFoldersCount)
+          latestMomentsFromServer = true
+        }
+        setData((prev) => {
+          const next = { ...prev, moments: nextMoments }
+          dataRef.current = next
+          return next
+        })
+        markStatus(snap.metadata.fromCache)
+        if (latestMomentsFromServer && latestFoldersFromServer) {
+          void maybeMigrateLocalToCloud()
         }
       },
-      () => {
-        setSyncStatus('offline')
+      (err) => {
+        setSyncStatus('error')
+        setSyncError(formatSyncError(err))
       },
     )
 
@@ -218,18 +306,31 @@ export function useMoments(uid: string | null, useCloudSync = false) {
           .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
         latestFoldersCount = nextFolders.length
         foldersReadyRef.current = true
-        setData((prev) => ({ ...prev, folders: nextFolders }))
-        markStatus(snap.metadata.fromCache)
         if (!snap.metadata.fromCache) {
-          void maybeMigrateLocalToCloud(latestMomentsCount, latestFoldersCount)
+          latestFoldersFromServer = true
+        }
+        setData((prev) => {
+          const next = { ...prev, folders: nextFolders }
+          dataRef.current = next
+          return next
+        })
+        markStatus(snap.metadata.fromCache)
+        if (latestMomentsFromServer && latestFoldersFromServer) {
+          void maybeMigrateLocalToCloud()
         }
       },
-      () => {
-        setSyncStatus('offline')
+      (err) => {
+        setSyncStatus('error')
+        setSyncError(formatSyncError(err))
       },
     )
 
-    const onOnline = () => setSyncStatus('live')
+    const onOnline = () => {
+      if (serverSyncedRef.current) {
+        setSyncStatus('live')
+        setSyncError(null)
+      }
+    }
     const onOffline = () => setSyncStatus('offline')
     window.addEventListener('online', onOnline)
     window.addEventListener('offline', onOffline)
@@ -245,9 +346,12 @@ export function useMoments(uid: string | null, useCloudSync = false) {
   const upsertMomentCloud = useCallback(
     (moment: MomentItem) => {
       if (!cloudActive || !uid || !db) return
-      void setDoc(doc(db, 'users', uid, 'moments', moment.id), stripUndefined(moment)).catch(() => {
-        setSyncStatus('offline')
-      })
+      void setDoc(doc(db, 'users', uid, 'moments', moment.id), sanitizeMomentForCloud(moment)).catch(
+        (err) => {
+          setSyncStatus('error')
+          setSyncError(formatSyncError(err))
+        },
+      )
     },
     [cloudActive, uid],
   )
@@ -255,9 +359,12 @@ export function useMoments(uid: string | null, useCloudSync = false) {
   const upsertFolderCloud = useCallback(
     (folder: Folder) => {
       if (!cloudActive || !uid || !db) return
-      void setDoc(doc(db, 'users', uid, 'folders', folder.id), stripUndefined(folder)).catch(() => {
-        setSyncStatus('offline')
-      })
+      void setDoc(doc(db, 'users', uid, 'folders', folder.id), sanitizeFolderForCloud(folder)).catch(
+        (err) => {
+          setSyncStatus('error')
+          setSyncError(formatSyncError(err))
+        },
+      )
     },
     [cloudActive, uid],
   )
@@ -265,13 +372,18 @@ export function useMoments(uid: string | null, useCloudSync = false) {
   const addMoment = useCallback(
     (moment: Omit<MomentItem, 'id' | 'createdAt' | 'updatedAt'>) => {
       const now = Date.now()
-      const created: MomentItem = {
+      const created: MomentItem = sanitizeMomentForCloud({
         ...moment,
         id: crypto.randomUUID(),
         createdAt: now,
         updatedAt: now,
+      })
+      const next: WorkspaceData = {
+        ...dataRef.current,
+        moments: [created, ...dataRef.current.moments],
       }
-      setData((prev) => ({ ...prev, moments: [created, ...prev.moments] }))
+      dataRef.current = next
+      setData(next)
       upsertMomentCloud(created)
       return created
     },
@@ -280,34 +392,43 @@ export function useMoments(uid: string | null, useCloudSync = false) {
 
   const updateMoment = useCallback(
     (id: string, patch: Partial<Omit<MomentItem, 'id' | 'createdAt'>>) => {
-      const now = Date.now()
-      let updated: MomentItem | null = null
-      setData((prev) => ({
-        ...prev,
-        moments: prev.moments.map((m) => {
-          if (m.id !== id) return m
-          updated = { ...m, ...patch, updatedAt: now }
-          return updated
-        }),
-      }))
-      if (updated) upsertMomentCloud(updated)
+      const current = dataRef.current.moments.find((m) => m.id === id)
+      if (!current) return
+      const updated = sanitizeMomentForCloud({
+        ...current,
+        ...patch,
+        updatedAt: Date.now(),
+      })
+      const next: WorkspaceData = {
+        ...dataRef.current,
+        moments: dataRef.current.moments.map((m) => (m.id === id ? updated : m)),
+      }
+      dataRef.current = next
+      setData(next)
+      upsertMomentCloud(updated)
     },
     [upsertMomentCloud],
   )
 
   const deleteMoment = useCallback(
     (id: string) => {
-      setData((prev) => {
-        const target = prev.moments.find((m) => m.id === id)
-        if (target) {
-          target.media.forEach((item) => {
-            if (item.storageKey) void deleteMediaBlob(item.storageKey)
-          })
-        }
-        return { ...prev, moments: prev.moments.filter((m) => m.id !== id) }
-      })
+      const target = dataRef.current.moments.find((m) => m.id === id)
+      if (target) {
+        target.media.forEach((item) => {
+          if (item.storageKey) void deleteMediaBlob(item.storageKey)
+        })
+      }
+      const next: WorkspaceData = {
+        ...dataRef.current,
+        moments: dataRef.current.moments.filter((m) => m.id !== id),
+      }
+      dataRef.current = next
+      setData(next)
       if (cloudActive && uid && db) {
-        void deleteDoc(doc(db, 'users', uid, 'moments', id)).catch(() => setSyncStatus('offline'))
+        void deleteDoc(doc(db, 'users', uid, 'moments', id)).catch((err) => {
+          setSyncStatus('error')
+          setSyncError(formatSyncError(err))
+        })
       }
     },
     [cloudActive, uid],
@@ -315,66 +436,81 @@ export function useMoments(uid: string | null, useCloudSync = false) {
 
   const togglePin = useCallback(
     (id: string) => {
-      let updated: MomentItem | null = null
-      setData((prev) => ({
-        ...prev,
-        moments: prev.moments.map((m) => {
-          if (m.id !== id) return m
-          updated = { ...m, pinned: !m.pinned, updatedAt: Date.now() }
-          return updated
-        }),
-      }))
-      if (updated) upsertMomentCloud(updated)
+      const current = dataRef.current.moments.find((m) => m.id === id)
+      if (!current) return
+      const updated = sanitizeMomentForCloud({
+        ...current,
+        pinned: !current.pinned,
+        updatedAt: Date.now(),
+      })
+      const next: WorkspaceData = {
+        ...dataRef.current,
+        moments: dataRef.current.moments.map((m) => (m.id === id ? updated : m)),
+      }
+      dataRef.current = next
+      setData(next)
+      upsertMomentCloud(updated)
     },
     [upsertMomentCloud],
   )
 
   const duplicateMoment = useCallback(
     (id: string) => {
-      let copy: MomentItem | null = null
-      setData((prev) => {
-        const src = prev.moments.find((m) => m.id === id)
-        if (!src) return prev
-        const now = Date.now()
-        copy = {
-          ...src,
-          id: crypto.randomUUID(),
-          title: `${src.title} (Copy)`,
-          pinned: false,
-          createdAt: now,
-          updatedAt: now,
-        }
-        return { ...prev, moments: [copy, ...prev.moments] }
+      const src = dataRef.current.moments.find((m) => m.id === id)
+      if (!src) return
+      const now = Date.now()
+      const copy = sanitizeMomentForCloud({
+        ...src,
+        id: crypto.randomUUID(),
+        title: `${src.title} (Copy)`.slice(0, 200),
+        pinned: false,
+        createdAt: now,
+        updatedAt: now,
       })
-      if (copy) upsertMomentCloud(copy)
+      const next: WorkspaceData = {
+        ...dataRef.current,
+        moments: [copy, ...dataRef.current.moments],
+      }
+      dataRef.current = next
+      setData(next)
+      upsertMomentCloud(copy)
     },
     [upsertMomentCloud],
   )
 
   const moveMomentToFolder = useCallback(
     (id: string, folderId: string | null) => {
-      let updated: MomentItem | null = null
-      setData((prev) => ({
-        ...prev,
-        moments: prev.moments.map((m) => {
-          if (m.id !== id) return m
-          updated = { ...m, folderId, updatedAt: Date.now() }
-          return updated
-        }),
-      }))
-      if (updated) upsertMomentCloud(updated)
+      const current = dataRef.current.moments.find((m) => m.id === id)
+      if (!current) return
+      const updated = sanitizeMomentForCloud({
+        ...current,
+        folderId,
+        updatedAt: Date.now(),
+      })
+      const next: WorkspaceData = {
+        ...dataRef.current,
+        moments: dataRef.current.moments.map((m) => (m.id === id ? updated : m)),
+      }
+      dataRef.current = next
+      setData(next)
+      upsertMomentCloud(updated)
     },
     [upsertMomentCloud],
   )
 
   const addFolder = useCallback(
     (folder: Omit<Folder, 'id' | 'createdAt'>) => {
-      const created: Folder = {
+      const created = sanitizeFolderForCloud({
         ...folder,
         id: `folder-${crypto.randomUUID().slice(0, 8)}`,
         createdAt: Date.now(),
+      })
+      const next: WorkspaceData = {
+        ...dataRef.current,
+        folders: [...dataRef.current.folders, created],
       }
-      setData((prev) => ({ ...prev, folders: [...prev.folders, created] }))
+      dataRef.current = next
+      setData(next)
       upsertFolderCloud(created)
       return created
     },
@@ -383,16 +519,16 @@ export function useMoments(uid: string | null, useCloudSync = false) {
 
   const updateFolder = useCallback(
     (id: string, patch: Partial<Omit<Folder, 'id' | 'createdAt'>>) => {
-      let updated: Folder | null = null
-      setData((prev) => ({
-        ...prev,
-        folders: prev.folders.map((f) => {
-          if (f.id !== id) return f
-          updated = { ...f, ...patch }
-          return updated
-        }),
-      }))
-      if (updated) upsertFolderCloud(updated)
+      const current = dataRef.current.folders.find((f) => f.id === id)
+      if (!current) return
+      const updated = sanitizeFolderForCloud({ ...current, ...patch })
+      const next: WorkspaceData = {
+        ...dataRef.current,
+        folders: dataRef.current.folders.map((f) => (f.id === id ? updated : f)),
+      }
+      dataRef.current = next
+      setData(next)
+      upsertFolderCloud(updated)
     },
     [upsertFolderCloud],
   )
@@ -400,30 +536,39 @@ export function useMoments(uid: string | null, useCloudSync = false) {
   const deleteFolder = useCallback(
     (id: string) => {
       const affectedMoments: MomentItem[] = []
-      setData((prev) => ({
-        folders: prev.folders.filter((f) => f.id !== id),
-        moments: prev.moments.map((m) => {
+      const next: WorkspaceData = {
+        folders: dataRef.current.folders.filter((f) => f.id !== id),
+        moments: dataRef.current.moments.map((m) => {
           if (m.folderId !== id) return m
-          const next = { ...m, folderId: null, updatedAt: Date.now() }
-          affectedMoments.push(next)
-          return next
+          const updated = sanitizeMomentForCloud({ ...m, folderId: null, updatedAt: Date.now() })
+          affectedMoments.push(updated)
+          return updated
         }),
-      }))
+      }
+      dataRef.current = next
+      setData(next)
       if (cloudActive && uid && db) {
         const batch = writeBatch(db)
         batch.delete(doc(db, 'users', uid, 'folders', id))
         for (const m of affectedMoments) {
-          batch.set(doc(db, 'users', uid, 'moments', m.id), stripUndefined(m))
+          batch.set(doc(db, 'users', uid, 'moments', m.id), m)
         }
-        void batch.commit().catch(() => setSyncStatus('offline'))
+        void batch.commit().catch((err) => {
+          setSyncStatus('error')
+          setSyncError(formatSyncError(err))
+        })
       }
     },
     [cloudActive, uid],
   )
 
   const exportJson = useCallback(() => {
-    return JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), ...data }, null, 2)
-  }, [data])
+    return JSON.stringify(
+      { version: 1, exportedAt: new Date().toISOString(), ...dataRef.current },
+      null,
+      2,
+    )
+  }, [])
 
   const importJson = useCallback(
     (raw: string) => {
@@ -431,27 +576,36 @@ export function useMoments(uid: string | null, useCloudSync = false) {
       if (!Array.isArray(parsed.folders) || !Array.isArray(parsed.moments)) {
         throw new Error('Invalid backup file format.')
       }
-      setData({ folders: parsed.folders, moments: parsed.moments })
+      const nextFolders = parsed.folders.map(sanitizeFolderForCloud)
+      const nextMoments = parsed.moments.map(sanitizeMomentForCloud)
+      const next = { folders: nextFolders, moments: nextMoments }
+      dataRef.current = next
+      setData(next)
       if (cloudActive && uid && db) {
         const batch = writeBatch(db)
-        for (const f of parsed.folders) {
-          batch.set(doc(db, 'users', uid, 'folders', f.id), stripUndefined(f))
+        for (const f of nextFolders) {
+          batch.set(doc(db, 'users', uid, 'folders', f.id), f)
         }
-        for (const m of parsed.moments) {
-          batch.set(doc(db, 'users', uid, 'moments', m.id), stripUndefined(m))
+        for (const m of nextMoments) {
+          batch.set(doc(db, 'users', uid, 'moments', m.id), m)
         }
-        void batch.commit().catch(() => setSyncStatus('offline'))
+        void batch.commit().catch((err) => {
+          setSyncStatus('error')
+          setSyncError(formatSyncError(err))
+        })
       }
     },
     [cloudActive, uid],
   )
 
   const resetToSamples = useCallback(() => {
-    const prevSnapshot = data
-    setData({
+    const prevSnapshot = dataRef.current
+    const next = {
       folders: createSeedFolders(),
       moments: createSeedMoments(),
-    })
+    }
+    dataRef.current = next
+    setData(next)
     if (cloudActive && uid && db) {
       const batch = writeBatch(db)
       for (const f of prevSnapshot.folders) {
@@ -460,14 +614,19 @@ export function useMoments(uid: string | null, useCloudSync = false) {
       for (const m of prevSnapshot.moments) {
         batch.delete(doc(db, 'users', uid, 'moments', m.id))
       }
-      void batch.commit().catch(() => setSyncStatus('offline'))
+      void batch.commit().catch((err) => {
+        setSyncStatus('error')
+        setSyncError(formatSyncError(err))
+      })
     }
-  }, [cloudActive, uid, data])
+  }, [cloudActive, uid])
 
   return {
     folders: data.folders,
     moments: data.moments,
     syncStatus,
+    syncError,
+    dismissSyncError: () => setSyncError(null),
     addMoment,
     updateMoment,
     deleteMoment,

@@ -68,8 +68,17 @@ function friendlyAuthError(err: unknown): string {
   if (msg.includes('auth/popup-closed-by-user')) {
     return 'Google sign-in popup was closed before completing.'
   }
+  if (msg.includes('auth/popup-blocked')) {
+    return 'Google sign-in popup was blocked by your browser. Please allow popups and try again.'
+  }
+  if (msg.includes('auth/network-request-failed')) {
+    return 'Network error while connecting to Firebase. Please check your internet connection.'
+  }
+  if (msg.includes('auth/too-many-requests')) {
+    return 'Too many attempts. Please wait a moment and try again.'
+  }
   if (msg.includes('auth/unauthorized-domain')) {
-    return 'This domain is not authorized in Firebase Auth settings. Add localhost under Authorized Domains.'
+    return 'This domain is not authorized in Firebase Auth settings.'
   }
   return msg
 }

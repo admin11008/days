@@ -2,7 +2,6 @@ import { useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   Check,
-  Cloud,
   Copy,
   Download,
   RotateCcw,
@@ -33,7 +32,7 @@ export function SettingsModal({
   onResetSamples,
   onClose,
 }: SettingsModalProps) {
-  const { user, isFirebaseReady } = useAuth()
+  const { isFirebaseReady } = useAuth()
   const [copied, setCopied] = useState(false)
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -107,23 +106,6 @@ export function SettingsModal({
         </div>
 
         <div className="flex-1 space-y-5 overflow-y-auto p-6">
-          {/* Current Account */}
-          <div className="rounded-2xl border border-slate-200/70 bg-white/60 p-4 dark:border-white/10 dark:bg-white/5">
-            <p className="text-[10px] font-bold tracking-widest text-slate-500 uppercase dark:text-slate-400">
-              Signed-In Profile
-            </p>
-            <p className="mt-1 text-base font-bold text-slate-900 dark:text-white">
-              {user?.displayName}
-            </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400">{user?.email}</p>
-            <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
-              <Cloud className="h-3 w-3" />
-              {isFirebaseReady
-                ? 'Live Firebase Auth Active'
-                : 'Local-First Mode (Browser Storage + IndexedDB)'}
-            </div>
-          </div>
-
           {/* Firebase Setup Guide */}
           <div className="space-y-2.5 rounded-2xl border border-sky-500/25 bg-sky-500/8 p-4">
             <div className="flex items-center justify-between">

@@ -37,9 +37,16 @@ if (isFirebaseConfigured) {
       localCache: persistentLocalCache({
         tabManager: persistentMultipleTabManager(),
       }),
+      experimentalAutoDetectLongPolling: true,
     })
   } catch {
-    db = getFirestore(app)
+    try {
+      db = initializeFirestore(app, {
+        experimentalAutoDetectLongPolling: true,
+      })
+    } catch {
+      db = getFirestore(app)
+    }
   }
   googleProvider = new GoogleAuthProvider()
   googleProvider.setCustomParameters({ prompt: 'select_account' })

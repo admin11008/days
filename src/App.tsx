@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { CalendarClock, Clock, History, Plus, Sparkles } from 'lucide-react'
+import { AlertCircle, CalendarClock, Clock, History, Plus, Sparkles, X } from 'lucide-react'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { ThemeProvider } from './contexts/ThemeContext'
 import { useNow } from './hooks/useNow'
@@ -294,6 +294,24 @@ function Dashboard() {
             onOpenSettings={() => setSettingsOpen(true)}
             onOpenAuth={() => setAuthModalOpen(true)}
           />
+
+          {/* Surface real sync errors if any occur */}
+          {store.syncError && (
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-500/35 bg-rose-500/12 px-4 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-200">
+              <span className="flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                {store.syncError}
+              </span>
+              <button
+                type="button"
+                onClick={store.dismissSyncError}
+                className="cursor-pointer rounded-lg p-1 hover:bg-rose-500/20"
+                aria-label="Dismiss sync error"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
 
           {/* Compact live stats ribbon (hidden on mobile in Calendar view so the calendar shows immediately) */}
           <div
