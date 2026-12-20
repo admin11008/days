@@ -78,12 +78,13 @@ export function DateCalculatorModal({
             type="button"
             onClick={onClose}
             className="cursor-pointer rounded-xl p-2 text-slate-400 hover:bg-slate-200/70 dark:hover:bg-white/10"
+            aria-label="Close calculator"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1.35fr_1fr]">
           <div>
             <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-200">
               Pick Any Date &amp; Time

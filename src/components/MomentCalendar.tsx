@@ -150,7 +150,7 @@ export function MomentCalendar({
             <p className="font-mono-num mt-1 text-2xl font-extrabold text-slate-900 dark:text-white">
               {currentMonthStats.upcoming + currentMonthStats.past}{' '}
               <span className="font-sans text-xs font-semibold text-slate-500 dark:text-slate-400">
-                moments
+                {currentMonthStats.upcoming + currentMonthStats.past === 1 ? 'moment' : 'moments'}
               </span>
             </p>
             <div className="mt-1.5 flex items-center gap-2 text-[11px] font-semibold">

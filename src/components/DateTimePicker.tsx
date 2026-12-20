@@ -105,22 +105,23 @@ function ClockDial({
     <div className="relative mx-auto h-[208px] w-[208px] rounded-full bg-slate-900/6 ring-1 ring-slate-300/60 select-none dark:bg-white/6 dark:ring-white/12">
       {/* Hand line */}
       <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 208 208">
-        <line
-          x1={center}
-          y1={center}
-          x2={handX}
-          y2={handY}
-          stroke="url(#clockGrad)"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-        />
-        <circle cx={center} cy={center} r="4" fill="#6366f1" />
         <defs>
           <linearGradient id="clockGrad" x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stopColor="#10b981" />
             <stop offset="100%" stopColor="#6366f1" />
           </linearGradient>
         </defs>
+        <line
+          x1={center}
+          y1={center}
+          x2={handX}
+          y2={handY}
+          stroke="#6366f1"
+          strokeOpacity="0.85"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+        />
+        <circle cx={center} cy={center} r="4.5" fill="#6366f1" />
       </svg>
 
       {items.map((num, idx) => {
@@ -563,11 +564,18 @@ export function DateTimePicker({
                           />
                           <span>:</span>
                           <input
-                            type="number"
-                            min={0}
-                            max={59}
-                            value={minute}
-                            onChange={(e) => setMinuteVal(Number(e.target.value) || 0)}
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={2}
+                            value={pad2(minute)}
+                            onChange={(e) => {
+                              const digits = e.target.value.replace(/\D/g, '')
+                              if (digits === '') {
+                                setMinuteVal(0)
+                                return
+                              }
+                              setMinuteVal(Math.max(0, Math.min(59, Number(digits))))
+                            }}
                             className="font-mono-num w-12 rounded-lg border border-slate-300/80 bg-white/80 px-1.5 py-1 text-center text-xs text-slate-900 outline-none dark:border-white/15 dark:bg-white/10 dark:text-white"
                             aria-label="Minute"
                           />
