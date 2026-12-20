@@ -28,9 +28,9 @@ export function WallpaperLayer() {
         />
       )}
 
-      {/* Animated ambient aurora glow orbs for curated presets */}
+      {/* Animated ambient aurora glow orbs for curated presets (desktop only to keep mobile scrolling silky smooth) */}
       {!resolvedCustomUrl && activePreset.glowOrbs && (
-        <div className={animateBackground ? 'animate-aurora absolute inset-0' : 'absolute inset-0'}>
+        <div className={animateBackground ? 'animate-aurora absolute inset-0 hidden lg:block' : 'absolute inset-0 hidden lg:block'}>
           {activePreset.glowOrbs.map((orb, idx) => (
             <div
               key={idx}

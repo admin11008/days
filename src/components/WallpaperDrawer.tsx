@@ -76,7 +76,7 @@ export function WallpaperDrawer({ onClose }: WallpaperDrawerProps) {
           </button>
         </div>
 
-        <div className="flex-1 space-y-6 overflow-y-auto p-5">
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain p-5">
           {/* Light / Dark Mode Switch */}
           <div>
             <p className="mb-2 text-[11px] font-bold tracking-widest text-slate-500 uppercase dark:text-slate-400">

@@ -267,7 +267,7 @@ export function MomentEditorModal({
         initial={{ opacity: 0, y: 20, scale: 0.97 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 12, scale: 0.97 }}
-        className="glass-panel-strong flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl"
+        className="glass-panel-strong flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-200/70 px-5 py-4 sm:px-6 dark:border-white/10">
@@ -295,7 +295,7 @@ export function MomentEditorModal({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
+        <form onSubmit={handleSubmit} className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
           {/* Live calculation preview banner */}
           <div className="rounded-2xl bg-gradient-to-r from-indigo-600/90 via-purple-600/90 to-emerald-600/85 p-4 text-white shadow-lg">
             <p className="mb-2 text-[11px] font-bold tracking-widest text-white/80 uppercase">

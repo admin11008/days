@@ -116,7 +116,7 @@ export function Sidebar({
       </div>
 
       {/* Scrollable nav */}
-      <div className="flex-1 space-y-6 overflow-y-auto px-3 pb-4">
+      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-3 pb-4">
         {/* Smart Views */}
         <div>
           <p className="mb-1.5 px-2.5 text-[10px] font-bold tracking-widest text-slate-500 uppercase dark:text-slate-400">

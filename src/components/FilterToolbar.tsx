@@ -75,7 +75,10 @@ export function FilterToolbar({
         </div>
 
         {/* View mode switcher */}
-        <div className="glass-panel flex max-w-full items-center gap-0.5 overflow-x-auto rounded-2xl p-1">
+        <div
+          className="glass-panel flex max-w-full items-center gap-0.5 overflow-x-auto rounded-2xl p-1"
+          style={{ touchAction: 'pan-x pan-y', WebkitOverflowScrolling: 'touch' }}
+        >
           {VIEW_MODES.map((vm) => {
             const Icon = vm.icon
             const active = viewMode === vm.id

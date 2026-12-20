@@ -255,7 +255,7 @@ function Dashboard() {
     <>
       <WallpaperLayer />
 
-      <div className="safe-top mx-auto flex min-h-screen max-w-[1600px] gap-4 p-3 sm:p-4 lg:gap-5">
+      <div className="safe-top mx-auto flex min-h-[100dvh] max-w-[1600px] gap-4 overflow-x-clip p-3 sm:p-4 lg:gap-5">
         <Sidebar
           moments={store.moments}
           folders={store.folders}
@@ -278,7 +278,7 @@ function Dashboard() {
         />
 
         {/* Main workspace column */}
-        <main className="flex min-w-0 flex-1 flex-col gap-4 pb-32 sm:gap-5 lg:pb-12">
+        <main className="flex min-w-0 flex-1 flex-col gap-4 pb-36 sm:gap-5 lg:pb-12">
           <TopBar
             search={search}
             onSearchChange={setSearch}

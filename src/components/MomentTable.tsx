@@ -88,7 +88,10 @@ export function MomentTable({
 
   return (
     <div className="glass-panel overflow-hidden rounded-3xl">
-      <div className="overflow-x-auto">
+      <div
+        className="overflow-x-auto"
+        style={{ touchAction: 'pan-x pan-y', WebkitOverflowScrolling: 'touch' }}
+      >
         <table className="w-full min-w-[960px] border-collapse">
           <thead className="border-b border-slate-200/70 bg-slate-900/3 dark:border-white/10 dark:bg-white/4">
             <tr>

@@ -83,10 +83,10 @@ export function MomentDetailModal({
           initial={{ opacity: 0, y: 20, scale: 0.97 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 12, scale: 0.97 }}
-          className="glass-panel-strong flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl"
+          className="glass-panel-strong flex max-h-[90dvh] w-full max-w-4xl flex-col overflow-y-auto overscroll-contain rounded-3xl sm:overflow-hidden"
         >
           {/* Hero Header with Wallpaper Cover */}
-          <div className="relative overflow-hidden px-5 py-6 sm:px-8 sm:py-8">
+          <div className="relative shrink-0 overflow-hidden px-5 py-6 sm:px-8 sm:py-8">
             {cover.type === 'image' ? (
               <div
                 className="absolute inset-0 bg-cover bg-center"
@@ -214,7 +214,7 @@ export function MomentDetailModal({
           </div>
 
           {/* Scrollable Body */}
-          <div className="flex-1 space-y-6 overflow-y-auto p-5 sm:p-8">
+          <div className="space-y-6 p-5 sm:min-h-0 sm:flex-1 sm:overflow-y-auto sm:overscroll-contain sm:p-8">
             {/* Exact Breakdown Stats Grid */}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[
