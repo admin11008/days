@@ -36,7 +36,7 @@ import { MobileNav } from './components/MobileNav'
 import { InstallPopup } from './components/InstallPrompt'
 
 function Dashboard() {
-  const { user, loading, isFirebaseReady } = useAuth()
+  const { user, loading } = useAuth()
   const now = useNow()
   const store = useMoments(user?.uid ?? null)
 
@@ -274,8 +274,6 @@ function Dashboard() {
           onDeleteFolder={handleDeleteFolder}
           mobileOpen={mobileSidebarOpen}
           onCloseMobile={() => setMobileSidebarOpen(false)}
-          isFirebaseReady={isFirebaseReady}
-          onOpenSettings={() => setSettingsOpen(true)}
         />
 
         {/* Main workspace column */}

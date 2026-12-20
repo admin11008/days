@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Folder, MomentItem } from '../types'
-import { createSeedFolders, createSeedMoments, LEGACY_SEED_FOLDER_IDS, LEGACY_SEED_MOMENT_IDS } from '../lib/seedData'
+import {
+  createGuestSeedFolders,
+  createGuestSeedMoments,
+  createSeedFolders,
+  createSeedMoments,
+  LEGACY_SEED_FOLDER_IDS,
+  LEGACY_SEED_MOMENT_IDS,
+} from '../lib/seedData'
 import { deleteMediaBlob } from '../lib/mediaDb'
 
 interface WorkspaceData {
@@ -12,13 +19,26 @@ function getStorageKey(uid: string) {
   return `days_workspace_v1_${uid}`
 }
 
+const GUEST_UID = 'guest_workspace'
+
 function loadWorkspace(uid: string): WorkspaceData {
+  const isGuest = uid === GUEST_UID
   try {
     const raw = localStorage.getItem(getStorageKey(uid))
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<WorkspaceData>
       if (Array.isArray(parsed.folders) && Array.isArray(parsed.moments)) {
-        // Strip old built-in example data
+        if (isGuest) {
+          // Always show example data if Guest workspace is empty (e.g. cleared earlier)
+          if (parsed.moments.length > 0 || parsed.folders.length > 0) {
+            return { folders: parsed.folders, moments: parsed.moments }
+          }
+          return {
+            folders: createGuestSeedFolders(),
+            moments: createGuestSeedMoments(),
+          }
+        }
+        // Real user accounts: strip old built-in example data
         const moments = parsed.moments.filter((m) => !LEGACY_SEED_MOMENT_IDS.has(m.id))
         const folders = parsed.folders.filter(
           (f) => !LEGACY_SEED_FOLDER_IDS.has(f.id) || moments.some((m) => m.folderId === f.id),
@@ -28,6 +48,12 @@ function loadWorkspace(uid: string): WorkspaceData {
     }
   } catch {
     // ignore corrupt storage
+  }
+  if (isGuest) {
+    return {
+      folders: createGuestSeedFolders(),
+      moments: createGuestSeedMoments(),
+    }
   }
   return {
     folders: createSeedFolders(),
