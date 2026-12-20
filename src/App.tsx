@@ -47,7 +47,7 @@ function Dashboard() {
   const [search, setSearch] = useState('')
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>('all')
   const [sort, setSort] = useState<SortOption>('closest')
-  const [viewMode, setViewMode] = useState<ViewMode>('grid')
+  const [viewMode, setViewMode] = useState<ViewMode>('timeline')
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
 
   // Modals / Drawers
@@ -547,7 +547,7 @@ function Dashboard() {
         onHome={() => {
           setSelectedFolderId(null)
           setSelectedSmart('all')
-          if (viewMode === 'calendar') setViewMode('grid')
+          if (viewMode === 'calendar') setViewMode('timeline')
           window.scrollTo({ top: 0, behavior: 'smooth' })
         }}
         onCalendar={() => {
