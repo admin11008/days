@@ -17,7 +17,7 @@ import {
   LEGACY_SEED_FOLDER_IDS,
   LEGACY_SEED_MOMENT_IDS,
 } from '../lib/seedData'
-import { deleteMediaBlob } from '../lib/mediaDb'
+import { deleteMediaBlob, deleteMediaFromCloud, ensureMediaInCloud } from '../lib/mediaDb'
 import { db } from '../lib/firebase'
 
 interface WorkspaceData {
@@ -384,6 +384,27 @@ export function useMoments(uid: string | null, useCloudSync = false) {
     }
   }, [cloudActive, uid])
 
+  // Auto-backfill any local photos (previously uploaded on this device) up to Firestore cloud media
+  const backfilledMediaRef = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    if (!cloudActive || !uid) return
+    for (const m of data.moments) {
+      for (const item of m.media) {
+        if (!item.storageKey || item.localOnly) continue
+        if (backfilledMediaRef.current.has(item.storageKey)) continue
+        backfilledMediaRef.current.add(item.storageKey)
+        void ensureMediaInCloud(uid, item.storageKey, {
+          id: item.storageKey,
+          kind: item.kind,
+          name: item.name,
+          mimeType: item.mimeType,
+          size: item.size,
+          createdAt: item.createdAt,
+        })
+      }
+    }
+  }, [cloudActive, uid, data.moments])
+
   const upsertMomentCloud = useCallback(
     (moment: MomentItem) => {
       if (!cloudActive || !uid || !db) return
@@ -456,7 +477,10 @@ export function useMoments(uid: string | null, useCloudSync = false) {
       const target = dataRef.current.moments.find((m) => m.id === id)
       if (target) {
         target.media.forEach((item) => {
-          if (item.storageKey) void deleteMediaBlob(item.storageKey)
+          if (item.storageKey) {
+            void deleteMediaBlob(item.storageKey)
+            if (cloudActive && uid) void deleteMediaFromCloud(uid, item.storageKey)
+          }
         })
       }
       const next: WorkspaceData = {

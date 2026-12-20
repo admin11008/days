@@ -10,6 +10,8 @@ export interface MediaItem {
   storageKey?: string
   /** Optional external/remote URL (used for samples or linked media) */
   remoteUrl?: string
+  /** True when a file is too large for free cloud sync and lives only on the uploading device */
+  localOnly?: boolean
   createdAt: number
 }
 

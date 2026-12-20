@@ -34,7 +34,8 @@ import {
   toDateTimeLocalValue,
   formatFileSize,
 } from '../lib/timeUtils'
-import { saveMediaBlob } from '../lib/mediaDb'
+import { saveMediaBlob, uploadMediaToCloud, MAX_CLOUD_VIDEO_BYTES } from '../lib/mediaDb'
+import { useAuth } from '../contexts/AuthContext'
 import { CARD_COVER_GRADIENTS } from '../lib/wallpapers'
 import { CountdownDisplay } from './CountdownDisplay'
 import { useResolvedMediaUrl } from './MediaEmbed'
@@ -167,7 +168,10 @@ export function MomentEditorModal({
   const [showQuickFolder, setShowQuickFolder] = useState(false)
 
   // File upload state
+  const { user } = useAuth()
+  const cloudUid = user && !user.isLocalDemo && user.provider !== 'guest' ? user.uid : null
   const [uploading, setUploading] = useState(false)
+  const [uploadNote, setUploadNote] = useState<string | null>(null)
   const [dragOver, setDragOver] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -203,23 +207,55 @@ export function MomentEditorModal({
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return
     setUploading(true)
+    setUploadNote(null)
     try {
       const added: MediaItem[] = []
+      let localOnlyCount = 0
       for (const file of Array.from(files)) {
         const isVideo = file.type.startsWith('video/')
         const isImage = file.type.startsWith('image/')
         if (!isVideo && !isImage) continue
         const key = `media_${crypto.randomUUID()}`
+        const createdAt = Date.now()
+        const kind = isVideo ? 'video' : 'image'
         await saveMediaBlob(key, file)
+
+        let localOnly = false
+        if (cloudUid) {
+          if (kind === 'video' && file.size > MAX_CLOUD_VIDEO_BYTES) {
+            localOnly = true
+            localOnlyCount += 1
+          } else {
+            const ok = await uploadMediaToCloud(cloudUid, key, file, {
+              id: key,
+              kind,
+              name: file.name,
+              mimeType: file.type,
+              size: file.size,
+              createdAt,
+            })
+            if (!ok) {
+              localOnly = true
+              localOnlyCount += 1
+            }
+          }
+        }
+
         added.push({
           id: crypto.randomUUID(),
-          kind: isVideo ? 'video' : 'image',
+          kind,
           name: file.name,
           mimeType: file.type,
           size: file.size,
           storageKey: key,
-          createdAt: Date.now(),
+          ...(localOnly ? { localOnly: true } : {}),
+          createdAt,
         })
+      }
+      if (localOnlyCount > 0) {
+        setUploadNote(
+          `${localOnlyCount} large video(s) saved on this device only. For cross-device video, paste a YouTube link below.`,
+        )
       }
       if (added.length > 0) {
         setMedia((prev) => [...prev, ...added])
@@ -643,6 +679,11 @@ export function MomentEditorModal({
                 onChange={(e) => void handleFiles(e.target.files)}
               />
             </div>
+            {uploadNote && (
+              <p className="rounded-xl bg-amber-500/12 px-3 py-2 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                {uploadNote}
+              </p>
+            )}
             {media.length > 0 && (
               <div className="space-y-2">
                 {media.map((item) => (

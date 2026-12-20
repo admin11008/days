@@ -54,6 +54,17 @@ service cloud.firestore {
     //   - animateBackground: bool
     //   - updatedAt: number/int (epoch ms 0..99999999999999)
     //
+    // Collection: users/{userId}/media/{mediaId}
+    // Document ID: matches data.id (1..128 chars)
+    // Fields:
+    //   - id: string (required, immutable, must equal mediaId, 1..128 chars)
+    //   - kind: string (required, 'image' | 'video')
+    //   - mimeType: string (required, 1..100 chars)
+    //   - name: string (optional, 0..255 chars)
+    //   - size: number (optional, int or float, 0..1048576)
+    //   - dataUrl: string (required, 1..950000 chars, matches ^data:(image|video)/.*)
+    //   - createdAt: number (required, immutable, epoch ms 0..99999999999999)
+    //
     // ===============================================================
 
     // ===============================================================
@@ -287,6 +298,41 @@ service cloud.firestore {
         (!('updatedAt' in data) || isValidTimestampMs(data.updatedAt));
     }
 
+    function isValidDataUrl(val) {
+      return isValidString(val, 1, 950000) &&
+        val.matches("^data:(image|video)/.*");
+    }
+
+    function isValidMedia(data, mediaId) {
+      let allowedFields = [
+        'id',
+        'kind',
+        'mimeType',
+        'name',
+        'size',
+        'dataUrl',
+        'createdAt'
+      ];
+      let requiredFields = [
+        'id',
+        'kind',
+        'mimeType',
+        'dataUrl',
+        'createdAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
+        isValidIdMatch(data, mediaId) &&
+        data.kind is string &&
+        data.kind in ['image', 'video'] &&
+        isValidString(data.mimeType, 1, 100) &&
+        isValidOptionalString(data, 'name', 0, 255) &&
+        (!('size' in data) || isValidNumberInRange(data.size, 0, 1048576)) &&
+        isValidDataUrl(data.dataUrl) &&
+        isValidTimestampMs(data.createdAt);
+    }
+
     // ===============================================================
     // Per-User Private Workspace Collections
     // ===============================================================
@@ -325,6 +371,19 @@ service cloud.firestore {
           isValidThemePrefs(request.resource.data);
         allow update: if isOwner(userId) &&
           isValidThemePrefs(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+
+      // Media: strictly owner-only CRUD for synced compressed photos and small videos
+      match /media/{mediaId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          uidUnchanged() &&
+          isValidMedia(request.resource.data, mediaId);
+        allow update: if isOwner(userId) &&
+          uidNotModified() &&
+          areImmutableFieldsUnchanged(['id', 'createdAt']) &&
+          isValidMedia(request.resource.data, mediaId);
         allow delete: if isOwner(userId);
       }
     }

@@ -2,37 +2,82 @@ import { useEffect, useState } from 'react'
 import { ExternalLink, Film, Globe, Image as ImageIcon, Play } from 'lucide-react'
 import { YouTubeIcon } from './Icons'
 import type { EmbedLink, MediaItem, MomentItem } from '../types'
-import { getMediaBlobUrl } from '../lib/mediaDb'
+import { getMediaBlobUrl, subscribeCloudMedia } from '../lib/mediaDb'
+import { useAuth } from '../contexts/AuthContext'
 import { CARD_COVER_GRADIENTS } from '../lib/wallpapers'
 import { formatFileSize } from '../lib/timeUtils'
 
-/** Hook to resolve an uploaded MediaItem's blob URL from IndexedDB */
-export function useResolvedMediaUrl(item?: MediaItem | null): string | null {
-  const [url, setUrl] = useState<string | null>(item?.remoteUrl || null)
+/** Hook that resolves a MediaItem from remoteUrl, local IndexedDB, or live Firestore cloud media */
+export function useResolvedMediaState(item?: MediaItem | null): {
+  url: string | null
+  status: 'idle' | 'loading' | 'ready' | 'missing'
+} {
+  const { user } = useAuth()
+  const cloudUid = user && !user.isLocalDemo && user.provider !== 'guest' ? user.uid : null
+
+  const [state, setState] = useState<{
+    url: string | null
+    status: 'idle' | 'loading' | 'ready' | 'missing'
+  }>(() => {
+    if (!item) return { url: null, status: 'idle' }
+    if (item.remoteUrl) return { url: item.remoteUrl, status: 'ready' }
+    if (item.storageKey) return { url: null, status: 'loading' }
+    return { url: null, status: 'missing' }
+  })
 
   useEffect(() => {
     let active = true
+    let unsubCloud: (() => void) | null = null
+
     if (!item) {
-      setUrl(null)
+      setState({ url: null, status: 'idle' })
       return
     }
     if (item.remoteUrl) {
-      setUrl(item.remoteUrl)
+      setState({ url: item.remoteUrl, status: 'ready' })
       return
     }
-    if (item.storageKey) {
-      getMediaBlobUrl(item.storageKey).then((resolved) => {
-        if (active) setUrl(resolved)
-      })
-    } else {
-      setUrl(null)
+    if (!item.storageKey) {
+      setState({ url: null, status: 'missing' })
+      return
     }
+
+    setState({ url: null, status: 'loading' })
+    const storageKey = item.storageKey
+
+    getMediaBlobUrl(storageKey).then((resolved) => {
+      if (!active) return
+      if (resolved) {
+        setState({ url: resolved, status: 'ready' })
+        return
+      }
+      // Not in local IndexedDB — listen in real time to Firestore cloud media so phone uploads appear on PC instantly
+      if (cloudUid && !item.localOnly) {
+        unsubCloud = subscribeCloudMedia(cloudUid, storageKey, (cloudUrl) => {
+          if (!active) return
+          if (cloudUrl) {
+            setState({ url: cloudUrl, status: 'ready' })
+          } else {
+            setState({ url: null, status: 'missing' })
+          }
+        })
+      } else {
+        setState({ url: null, status: 'missing' })
+      }
+    })
+
     return () => {
       active = false
+      if (unsubCloud) unsubCloud()
     }
-  }, [item?.id, item?.storageKey, item?.remoteUrl])
+  }, [item?.id, item?.storageKey, item?.remoteUrl, item?.localOnly, cloudUid])
 
-  return url
+  return state
+}
+
+/** Hook to resolve an uploaded MediaItem's URL */
+export function useResolvedMediaUrl(item?: MediaItem | null): string | null {
+  return useResolvedMediaState(item).url
 }
 
 /** Resolves a moment's card cover to either an image URL or CSS gradient string */
@@ -242,12 +287,31 @@ export function UploadedMediaCard({
   item: MediaItem
   onOpenLightbox?: (url: string, item: MediaItem) => void
 }) {
-  const url = useResolvedMediaUrl(item)
+  const { url, status } = useResolvedMediaState(item)
 
   if (!url) {
+    if (status === 'loading') {
+      return (
+        <div className="flex aspect-video items-center justify-center rounded-2xl bg-slate-200/60 text-xs text-slate-500 dark:bg-white/5 dark:text-slate-400">
+          Loading media...
+        </div>
+      )
+    }
     return (
-      <div className="flex aspect-video items-center justify-center rounded-2xl bg-slate-200/60 text-xs text-slate-500 dark:bg-white/5 dark:text-slate-400">
-        Loading media...
+      <div className="flex aspect-video flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-slate-300/70 bg-slate-200/50 px-4 text-center dark:border-white/15 dark:bg-white/5">
+        {item.kind === 'video' ? (
+          <Film className="h-6 w-6 text-slate-400" />
+        ) : (
+          <ImageIcon className="h-6 w-6 text-slate-400" />
+        )}
+        <p className="max-w-full truncate text-xs font-semibold text-slate-700 dark:text-slate-200">
+          {item.name}
+        </p>
+        <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+          {item.kind === 'video' && item.size > 620_000
+            ? 'Large video saved on original device only. Add a YouTube link to play everywhere.'
+            : 'Open Day on the device where this was uploaded to sync it to PC.'}
+        </p>
       </div>
     )
   }
