@@ -25,6 +25,7 @@ import { MomentCardFeed } from './components/MomentCardFeed'
 import { MomentRowList } from './components/MomentRowList'
 import { MomentTable } from './components/MomentTable'
 import { MomentTimeline } from './components/MomentTimeline'
+import { MomentCalendar } from './components/MomentCalendar'
 import { MomentEditorModal } from './components/MomentEditorModal'
 import { MomentDetailModal } from './components/MomentDetailModal'
 import { FolderModal } from './components/FolderModal'
@@ -275,6 +276,7 @@ function Dashboard() {
               setPresetFromCalc(null)
               setEditorOpen(true)
             }}
+            onOpenCalendar={() => setViewMode('calendar')}
             onOpenCalculator={() => setCalculatorOpen(true)}
             onOpenWallpapers={() => setWallpaperOpen(true)}
             onOpenSettings={() => setSettingsOpen(true)}
@@ -337,7 +339,25 @@ function Dashboard() {
           />
 
           {/* Moments Content Area */}
-          {visibleMoments.length === 0 ? (
+          {viewMode === 'calendar' ? (
+            <motion.div
+              key="calendar"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+            >
+              <MomentCalendar
+                moments={visibleMoments}
+                folders={store.folders}
+                now={now}
+                onOpen={(item) => setDetailMomentId(item.id)}
+                onCreateOnDate={(iso) => {
+                  setEditingMoment(null)
+                  setPresetFromCalc({ iso, title: '' })
+                  setEditorOpen(true)
+                }}
+              />
+            </motion.div>
+          ) : visibleMoments.length === 0 ? (
             <motion.div
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}

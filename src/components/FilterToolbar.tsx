@@ -1,5 +1,6 @@
 import {
   ArrowUpDown,
+  CalendarDays,
   GitCommitHorizontal,
   LayoutGrid,
   List,
@@ -26,6 +27,7 @@ const VIEW_MODES: Array<{ id: ViewMode; label: string; icon: typeof LayoutGrid }
   { id: 'list', label: 'List', icon: List },
   { id: 'table', label: 'Table', icon: Table2 },
   { id: 'timeline', label: 'Timeline', icon: GitCommitHorizontal },
+  { id: 'calendar', label: 'Calendar', icon: CalendarDays },
 ]
 
 const MEDIA_FILTERS: Array<{ id: MediaFilter; label: string }> = [

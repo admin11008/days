@@ -8,6 +8,7 @@ import {
   toDateTimeLocalValue,
 } from '../lib/timeUtils'
 import { CountdownDisplay, StatusBadge } from './CountdownDisplay'
+import { DateTimePicker } from './DateTimePicker'
 
 interface DateCalculatorModalProps {
   now: number
@@ -87,11 +88,11 @@ export function DateCalculatorModal({
             <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-200">
               Pick Any Date &amp; Time
             </label>
-            <input
-              type="datetime-local"
+            <DateTimePicker
               value={dateInput}
-              onChange={(e) => setDateInput(e.target.value)}
-              className="w-full rounded-xl border border-slate-300/80 bg-white/80 px-3 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-indigo-500 dark:border-white/15 dark:bg-white/10 dark:text-white"
+              onChange={setDateInput}
+              includeTime
+              placeholder="Click to pick date & time..."
             />
           </div>
           <div>

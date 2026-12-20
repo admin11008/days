@@ -27,6 +27,7 @@ import { saveMediaBlob } from '../lib/mediaDb'
 import { CARD_COVER_GRADIENTS } from '../lib/wallpapers'
 import { CountdownDisplay } from './CountdownDisplay'
 import { useResolvedMediaUrl } from './MediaEmbed'
+import { DateTimePicker } from './DateTimePicker'
 
 interface MomentEditorModalProps {
   initial?: MomentItem | null
@@ -336,12 +337,11 @@ export function MomentEditorModal({
                   Include time
                 </label>
               </div>
-              <input
-                type={includeTime ? 'datetime-local' : 'date'}
-                required
+              <DateTimePicker
                 value={targetInput}
-                onChange={(e) => setTargetInput(e.target.value)}
-                className="w-full rounded-xl border border-slate-300/80 bg-white/80 px-3 py-2.5 text-sm font-medium text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-white/15 dark:bg-white/8 dark:text-white"
+                onChange={setTargetInput}
+                includeTime={includeTime}
+                placeholder={includeTime ? 'Pick date & time...' : 'Pick date...'}
               />
             </div>
 
@@ -404,11 +404,12 @@ export function MomentEditorModal({
               <label className="mb-1.5 block text-xs font-bold text-slate-700 dark:text-slate-200">
                 Optional Start Date (for progress bar)
               </label>
-              <input
-                type="date"
+              <DateTimePicker
                 value={startInput}
-                onChange={(e) => setStartInput(e.target.value)}
-                className="w-full rounded-xl border border-slate-300/80 bg-white/80 px-3 py-2 text-sm text-slate-900 outline-none dark:border-white/15 dark:bg-white/8 dark:text-white"
+                onChange={setStartInput}
+                includeTime={false}
+                allowClear
+                placeholder="Optional start date..."
               />
             </div>
 

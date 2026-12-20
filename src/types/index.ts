@@ -58,7 +58,7 @@ export interface MomentItem {
   updatedAt: number
 }
 
-export type ViewMode = 'grid' | 'feed' | 'list' | 'table' | 'timeline'
+export type ViewMode = 'grid' | 'feed' | 'list' | 'table' | 'timeline' | 'calendar'
 
 export type SmartFilter = 'all' | 'upcoming' | 'past' | 'today' | 'pinned' | 'media'
 

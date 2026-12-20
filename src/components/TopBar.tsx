@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import {
   Calculator,
+  CalendarDays,
   LogOut,
   Menu,
   Moon,
@@ -20,6 +21,7 @@ interface TopBarProps {
   onSearchChange: (val: string) => void
   onOpenMobileSidebar: () => void
   onNewMoment: () => void
+  onOpenCalendar: () => void
   onOpenCalculator: () => void
   onOpenWallpapers: () => void
   onOpenSettings: () => void
@@ -31,6 +33,7 @@ export function TopBar({
   onSearchChange,
   onOpenMobileSidebar,
   onNewMoment,
+  onOpenCalendar,
   onOpenCalculator,
   onOpenWallpapers,
   onOpenSettings,
@@ -96,6 +99,16 @@ export function TopBar({
 
       {/* Action buttons */}
       <div className="flex items-center gap-1.5 sm:gap-2">
+        <button
+          type="button"
+          onClick={onOpenCalendar}
+          className="glass-subtle inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-700 transition dark:text-slate-200"
+          title="Calendar & Yearly Tracker"
+        >
+          <CalendarDays className="h-4 w-4 text-emerald-500" />
+          <span className="hidden xl:inline">Calendar</span>
+        </button>
+
         <button
           type="button"
           onClick={onOpenCalculator}
