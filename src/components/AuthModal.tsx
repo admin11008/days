@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
+import { InstallButton } from './InstallPrompt'
 
 function GoogleIcon() {
   return (
@@ -150,7 +151,7 @@ export function AuthModal({ fullScreen = false, onClose }: AuthModalProps) {
           <Clock className="h-7 w-7" />
         </div>
         <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-          Welcome to Days
+          Welcome to Day
         </h1>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
           Track every future countdown &amp; past memory live — with photos, videos, YouTube embeds &amp; folders.
@@ -421,7 +422,8 @@ export function AuthModal({ fullScreen = false, onClose }: AuthModalProps) {
 
       {/* Instant Guest access */}
       {fullScreen && !showDemoGoogle && (
-        <div className="mt-5 border-t border-slate-200/70 pt-4 text-center dark:border-white/10">
+        <div className="mt-5 flex flex-col items-center gap-3 border-t border-slate-200/70 pt-4 text-center dark:border-white/10">
+          <InstallButton variant="pill" />
           <button
             type="button"
             onClick={continueAsGuest}
@@ -436,7 +438,7 @@ export function AuthModal({ fullScreen = false, onClose }: AuthModalProps) {
 
   if (fullScreen) {
     return (
-      <div className="flex min-h-screen items-center justify-center p-4">
+      <div className="safe-top flex min-h-screen items-center justify-center p-4">
         {card}
       </div>
     )

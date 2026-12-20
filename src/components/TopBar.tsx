@@ -2,8 +2,8 @@ import { useState, useRef, useEffect } from 'react'
 import {
   Calculator,
   CalendarDays,
+  Clock,
   LogOut,
-  Menu,
   Moon,
   Palette,
   Plus,
@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { useTheme } from '../contexts/ThemeContext'
 import { useAuth } from '../contexts/AuthContext'
+import { InstallButton } from './InstallPrompt'
 
 interface TopBarProps {
   search: string
@@ -64,15 +65,18 @@ export function TopBar({
     : 'D'
 
   return (
-    <header className="glass-panel sticky top-4 z-30 flex items-center gap-2 rounded-2xl px-3 py-2.5 sm:gap-3 sm:px-4">
-      {/* Mobile menu */}
+    <header className="glass-panel sticky top-2 z-30 flex items-center gap-2 rounded-2xl px-2.5 py-2 sm:top-4 sm:gap-3 sm:px-4 sm:py-2.5">
+      {/* Mobile brand (opens menu) */}
       <button
         type="button"
         onClick={onOpenMobileSidebar}
-        className="glass-subtle cursor-pointer rounded-xl p-2 text-slate-700 transition lg:hidden dark:text-slate-200"
+        className="flex shrink-0 cursor-pointer items-center gap-1.5 lg:hidden"
         aria-label="Open menu"
       >
-        <Menu className="h-4.5 w-4.5" />
+        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 via-sky-500 to-indigo-600 text-white shadow-md">
+          <Clock className="h-5 w-5" />
+        </span>
+        <span className="hidden text-base font-extrabold text-slate-900 sm:inline dark:text-white">Day</span>
       </button>
 
       {/* Search bar */}
@@ -82,7 +86,7 @@ export function TopBar({
           type="text"
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Search moments, notes, tags, links..."
+          placeholder="Search moments..."
           className="w-full rounded-xl bg-slate-900/5 py-2 pr-8 pl-9 text-sm text-slate-900 placeholder:text-slate-500 outline-none focus:ring-2 focus:ring-indigo-500/40 dark:bg-white/8 dark:text-white dark:placeholder:text-slate-400"
         />
         {search && (
@@ -102,7 +106,7 @@ export function TopBar({
         <button
           type="button"
           onClick={onOpenCalendar}
-          className="glass-subtle inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-700 transition dark:text-slate-200"
+          className="glass-subtle hidden cursor-pointer items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-700 transition lg:inline-flex dark:text-slate-200"
           title="Calendar & Yearly Tracker"
         >
           <CalendarDays className="h-4 w-4 text-emerald-500" />
@@ -112,12 +116,14 @@ export function TopBar({
         <button
           type="button"
           onClick={onOpenCalculator}
-          className="glass-subtle inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-700 transition dark:text-slate-200"
+          className="glass-subtle hidden cursor-pointer items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-700 transition lg:inline-flex dark:text-slate-200"
           title="Quick Date Calculator"
         >
           <Calculator className="h-4 w-4 text-sky-500" />
           <span className="hidden xl:inline">Calculator</span>
         </button>
+
+        <InstallButton />
 
         <button
           type="button"
@@ -146,7 +152,7 @@ export function TopBar({
         <button
           type="button"
           onClick={onNewMoment}
-          className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 via-sky-500 to-indigo-600 px-3 py-2 text-xs font-bold text-white shadow-lg shadow-indigo-500/25 transition hover:brightness-110 sm:px-3.5 sm:text-sm"
+          className="hidden cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 via-sky-500 to-indigo-600 px-3 py-2 text-xs font-bold text-white shadow-lg shadow-indigo-500/25 transition hover:brightness-110 sm:px-3.5 sm:text-sm lg:inline-flex"
         >
           <Plus className="h-4 w-4" />
           <span className="hidden sm:inline">New Moment</span>

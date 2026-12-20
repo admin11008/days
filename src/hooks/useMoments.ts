@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Folder, MomentItem } from '../types'
-import { createSeedFolders, createSeedMoments } from '../lib/seedData'
+import { createSeedFolders, createSeedMoments, LEGACY_SEED_FOLDER_IDS, LEGACY_SEED_MOMENT_IDS } from '../lib/seedData'
 import { deleteMediaBlob } from '../lib/mediaDb'
 
 interface WorkspaceData {
@@ -18,7 +18,12 @@ function loadWorkspace(uid: string): WorkspaceData {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<WorkspaceData>
       if (Array.isArray(parsed.folders) && Array.isArray(parsed.moments)) {
-        return { folders: parsed.folders, moments: parsed.moments }
+        // Strip old built-in example data
+        const moments = parsed.moments.filter((m) => !LEGACY_SEED_MOMENT_IDS.has(m.id))
+        const folders = parsed.folders.filter(
+          (f) => !LEGACY_SEED_FOLDER_IDS.has(f.id) || moments.some((m) => m.folderId === f.id),
+        )
+        return { folders, moments }
       }
     }
   } catch {

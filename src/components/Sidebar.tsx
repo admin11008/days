@@ -103,7 +103,7 @@ export function Sidebar({
           </div>
           <div>
             <h1 className="text-lg font-extrabold leading-none tracking-tight text-slate-900 dark:text-white">
-              Days
+              Day
             </h1>
             <p className="mt-0.5 text-[10px] font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
               Live Time Studio

@@ -79,6 +79,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     } else {
       root.classList.remove('dark')
     }
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', state.mode === 'dark' ? '#0b1222' : '#f1f5f9')
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
     } catch {

@@ -178,13 +178,14 @@ export function SettingsModal({
               <button
                 type="button"
                 onClick={() => {
+                  if (!window.confirm('Delete ALL moments and folders from this workspace? This cannot be undone.')) return
                   onResetSamples()
-                  setMsg({ type: 'ok', text: 'Sample moments & folders restored.' })
+                  setMsg({ type: 'ok', text: 'Workspace cleared.' })
                 }}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs font-bold text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-500/20 dark:text-rose-300"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                Reset Samples
+                Clear All Data
               </button>
               <input
                 ref={fileRef}

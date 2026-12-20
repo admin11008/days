@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { CalendarClock, Clock, History, Plus, Sparkles } from 'lucide-react'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
@@ -32,6 +32,8 @@ import { FolderModal } from './components/FolderModal'
 import { WallpaperDrawer } from './components/WallpaperDrawer'
 import { DateCalculatorModal } from './components/DateCalculatorModal'
 import { SettingsModal } from './components/SettingsModal'
+import { MobileNav } from './components/MobileNav'
+import { InstallPopup } from './components/InstallPrompt'
 
 function Dashboard() {
   const { user, loading, isFirebaseReady } = useAuth()
@@ -58,6 +60,17 @@ function Dashboard() {
   const [calculatorOpen, setCalculatorOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [authModalOpen, setAuthModalOpen] = useState(false)
+
+  // Home-screen app shortcuts: /?action=new and /?view=calendar
+  useEffect(() => {
+    if (!user) return
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('view') === 'calendar') setViewMode('calendar')
+    if (params.get('action') === 'new') setEditorOpen(true)
+    if (params.has('view') || params.has('action')) {
+      window.history.replaceState(null, '', window.location.pathname)
+    }
+  }, [user])
 
   const folderMap = useMemo(
     () => new Map(store.folders.map((f) => [f.id, f])),
@@ -221,7 +234,7 @@ function Dashboard() {
         <WallpaperLayer />
         <div className="glass-panel flex items-center gap-3 rounded-2xl px-6 py-4 text-sm font-bold text-slate-900 dark:text-white">
           <Clock className="h-5 w-5 animate-spin text-indigo-500" />
-          Loading Days...
+          Loading Day...
         </div>
       </div>
     )
@@ -241,7 +254,7 @@ function Dashboard() {
     <>
       <WallpaperLayer />
 
-      <div className="mx-auto flex min-h-screen max-w-[1600px] gap-4 p-3 sm:p-4 lg:gap-5">
+      <div className="safe-top mx-auto flex min-h-screen max-w-[1600px] gap-4 p-3 sm:p-4 lg:gap-5">
         <Sidebar
           moments={store.moments}
           folders={store.folders}
@@ -266,7 +279,7 @@ function Dashboard() {
         />
 
         {/* Main workspace column */}
-        <main className="flex min-w-0 flex-1 flex-col gap-5 pb-12">
+        <main className="flex min-w-0 flex-1 flex-col gap-4 pb-32 sm:gap-5 lg:pb-12">
           <TopBar
             search={search}
             onSearchChange={setSearch}
@@ -507,6 +520,28 @@ function Dashboard() {
         </main>
       </div>
 
+      {/* Phone & tablet app-style bottom tab bar */}
+      <MobileNav
+        viewMode={viewMode}
+        onHome={() => {
+          setSelectedFolderId(null)
+          setSelectedSmart('all')
+          if (viewMode === 'calendar') setViewMode('grid')
+          window.scrollTo({ top: 0, behavior: 'smooth' })
+        }}
+        onCalendar={() => {
+          setViewMode('calendar')
+          window.scrollTo({ top: 0, behavior: 'smooth' })
+        }}
+        onNew={() => {
+          setEditingMoment(null)
+          setPresetFromCalc(null)
+          setEditorOpen(true)
+        }}
+        onCalculator={() => setCalculatorOpen(true)}
+        onMenu={() => setMobileSidebarOpen(true)}
+      />
+
       {/* Modals & Drawers */}
       <AnimatePresence>
         {editorOpen && (
@@ -592,6 +627,7 @@ export default function App() {
     <ThemeProvider>
       <AuthProvider>
         <Dashboard />
+        <InstallPopup />
       </AuthProvider>
     </ThemeProvider>
   )
