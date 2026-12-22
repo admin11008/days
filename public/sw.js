@@ -1,5 +1,5 @@
 /* Day — service worker (offline shell + live update + lock-screen Web Push & reminders) */
-const CACHE = 'day-cache-v11'
+const CACHE = 'day-cache-v12'
 const CORE = [
   '/',
   '/index.html',

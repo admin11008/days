@@ -15,6 +15,8 @@ dist-ssr
 .env.*
 !.env.example
 .firebase
+worker/.wrangler
+worker/.dev.vars
 
 # Editor directories and files
 .vscode/*

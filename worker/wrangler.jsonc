@@ -1,0 +1,25 @@
+{
+  "$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
+  "name": "day-push-worker",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-22",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "kv_namespaces": [
+    {
+      "binding": "PUSH_STORE",
+      "id": "28e8c27df7d8450ea5d7493e53a391a6"
+    }
+  ],
+  "vars": {
+    "FIREBASE_PROJECT_ID": "days-sni-app",
+    "VAPID_SUBJECT": "mailto:admin11008@gmail.com"
+  },
+  "triggers": {
+    "crons": ["* * * * *"]
+  }
+}
