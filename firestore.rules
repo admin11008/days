@@ -31,6 +31,7 @@ service cloud.firestore {
     //   - repeat: map | null (optional; keys: ['frequency', 'interval', 'unit', 'weekdays'],
     //       required: ['frequency']; frequency enum, optional interval int 1..365,
     //       optional unit enum, optional weekdays list max 7 items)
+    //   - reminders: list | null (optional, max 20 items)
     //   - createdAt: number/int (required, immutable, epoch ms 0..99999999999999)
     //   - updatedAt: number/int (required, epoch ms 0..99999999999999)
     //
@@ -52,6 +53,16 @@ service cloud.firestore {
     //   - wallpaperBlur: number/int (0..64)
     //   - wallpaperDim: number/int (0..100)
     //   - animateBackground: bool
+    //   - updatedAt: number/int (epoch ms 0..99999999999999)
+    //
+    // Collection: users/{userId}/meta/notifications
+    // Document ID: "notifications" (user notification preferences)
+    // Fields (all optional to support partial setDoc merge writes):
+    //   - enabled: bool
+    //   - sound: bool
+    //   - vibrate: bool
+    //   - requireInteraction: bool
+    //   - defaultReminders: list (max 20 items)
     //   - updatedAt: number/int (epoch ms 0..99999999999999)
     //
     // Collection: users/{userId}/media/{mediaId}
@@ -212,6 +223,7 @@ service cloud.firestore {
         'links',
         'tags',
         'repeat',
+        'reminders',
         'createdAt',
         'updatedAt'
       ];
@@ -244,6 +256,7 @@ service cloud.firestore {
         isValidList(data.links, 100) &&
         isValidList(data.tags, 50) &&
         (!('repeat' in data) || data.repeat == null || isValidRepeatRule(data.repeat)) &&
+        (!('reminders' in data) || data.reminders == null || isValidList(data.reminders, 20)) &&
         isValidTimestampMs(data.createdAt) &&
         isValidTimestampMs(data.updatedAt);
     }
@@ -295,6 +308,25 @@ service cloud.firestore {
         (!('wallpaperBlur' in data) || isValidNumberInRange(data.wallpaperBlur, 0, 64)) &&
         (!('wallpaperDim' in data) || isValidNumberInRange(data.wallpaperDim, 0, 100)) &&
         (!('animateBackground' in data) || data.animateBackground is bool) &&
+        (!('updatedAt' in data) || isValidTimestampMs(data.updatedAt));
+    }
+
+    function isValidNotificationPrefs(data) {
+      let allowedFields = [
+        'enabled',
+        'sound',
+        'vibrate',
+        'requireInteraction',
+        'defaultReminders',
+        'updatedAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+        (!('enabled' in data) || data.enabled is bool) &&
+        (!('sound' in data) || data.sound is bool) &&
+        (!('vibrate' in data) || data.vibrate is bool) &&
+        (!('requireInteraction' in data) || data.requireInteraction is bool) &&
+        (!('defaultReminders' in data) || isValidList(data.defaultReminders, 20)) &&
         (!('updatedAt' in data) || isValidTimestampMs(data.updatedAt));
     }
 
@@ -364,7 +396,7 @@ service cloud.firestore {
         allow delete: if isOwner(userId);
       }
 
-      // Meta preferences: theme doc validated strictly; unknown meta docs denied
+      // Meta preferences: theme and notifications docs validated strictly; unknown meta docs denied
       match /meta/theme {
         allow read: if isOwner(userId);
         allow create: if isOwner(userId) &&
@@ -372,6 +404,12 @@ service cloud.firestore {
         allow update: if isOwner(userId) &&
           isValidThemePrefs(request.resource.data);
         allow delete: if isOwner(userId);
+      }
+
+      match /meta/notifications {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) &&
+          isValidNotificationPrefs(request.resource.data);
       }
 
       // Media: strictly owner-only CRUD for synced compressed photos and small videos

@@ -2,7 +2,7 @@ import { motion } from 'framer-motion'
 import { Calendar, ExternalLink, Pencil, Pin, Trash2, Film, Image as ImageIcon } from 'lucide-react'
 import type { Folder, MomentItem } from '../types'
 import { calculateTimeDiff, formatReadableDate, getEffectiveTargetDate } from '../lib/timeUtils'
-import { CountdownDisplay, RepeatBadge, StatusBadge } from './CountdownDisplay'
+import { CountdownDisplay, ReminderBadge, RepeatBadge, StatusBadge } from './CountdownDisplay'
 import { EmbedLinkCard, UploadedMediaCard, useMomentCover } from './MediaEmbed'
 
 interface MomentCardFeedProps {
@@ -137,6 +137,7 @@ export function MomentCardFeed({
           <div className="flex flex-wrap items-center gap-1.5">
             <StatusBadge breakdown={breakdown} />
             <RepeatBadge repeat={moment.repeat} />
+            <ReminderBadge reminders={moment.reminders} />
             {moment.media.filter((m) => m.kind === 'image').length > 0 && (
               <span className="inline-flex items-center gap-1 rounded-full bg-slate-900/6 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300">
                 <ImageIcon className="h-3 w-3" />

@@ -11,7 +11,7 @@ import {
 import { YouTubeIcon } from './Icons'
 import type { Folder, MomentItem } from '../types'
 import { calculateTimeDiff, formatReadableDate, getEffectiveTargetDate } from '../lib/timeUtils'
-import { CountdownDisplay, RepeatBadge, StatusBadge } from './CountdownDisplay'
+import { CountdownDisplay, ReminderBadge, RepeatBadge, StatusBadge } from './CountdownDisplay'
 import { useMomentCover } from './MediaEmbed'
 
 interface MomentCardProps {
@@ -78,6 +78,7 @@ export function MomentCardGrid({
           <div className="flex flex-wrap items-center gap-1.5">
             <StatusBadge breakdown={breakdown} onCover />
             <RepeatBadge repeat={moment.repeat} onCover />
+            <ReminderBadge reminders={moment.reminders} onCover />
             {folder && (
               <span
                 className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-white ring-1 ring-white/25 backdrop-blur-md"

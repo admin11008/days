@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
+  Bell,
   Calendar,
   Film,
   Image as ImageIcon,
@@ -22,10 +23,17 @@ import type {
   Folder,
   MediaItem,
   MomentItem,
+  ReminderOffset,
   RepeatCustomUnit,
   RepeatFrequency,
   RepeatRule,
 } from '../types'
+import {
+  formatReminderLabel,
+  formatReminderShort,
+  REMINDER_PRESETS,
+  sanitizeReminders,
+} from '../lib/notifications'
 import {
   formatRepeatLabel,
   getEffectiveTargetDate,
@@ -46,6 +54,7 @@ interface MomentEditorModalProps {
   defaultFolderId?: string | null
   presetTargetDate?: string
   presetTitle?: string
+  defaultReminderMinutes?: number[]
   folders: Folder[]
   now: number
   onSave: (data: Omit<MomentItem, 'id' | 'createdAt' | 'updatedAt'>, existingId?: string) => void
@@ -118,6 +127,7 @@ export function MomentEditorModal({
   defaultFolderId = null,
   presetTargetDate,
   presetTitle,
+  defaultReminderMinutes = [],
   folders,
   now,
   onSave,
@@ -157,6 +167,31 @@ export function MomentEditorModal({
   const [repeatInterval, setRepeatInterval] = useState<number>(initial?.repeat?.interval ?? 1)
   const [repeatUnit, setRepeatUnit] = useState<RepeatCustomUnit>(initial?.repeat?.unit ?? 'day')
   const [repeatWeekdays, setRepeatWeekdays] = useState<number[]>(initial?.repeat?.weekdays ?? [])
+
+  // Reminders state
+  const [reminders, setReminders] = useState<ReminderOffset[]>(() => {
+    if (initial) return sanitizeReminders(initial.reminders)
+    return sanitizeReminders(
+      defaultReminderMinutes.map((mins) => ({ id: `rem_${mins}`, minutesBefore: mins })),
+    )
+  })
+  const [customRemVal, setCustomRemVal] = useState(10)
+  const [customRemUnit, setCustomRemUnit] = useState<'min' | 'hour' | 'day'>('min')
+
+  const toggleReminderPreset = (minutesBefore: number) => {
+    setReminders((prev) => {
+      if (prev.some((r) => r.minutesBefore === minutesBefore)) {
+        return prev.filter((r) => r.minutesBefore !== minutesBefore)
+      }
+      return sanitizeReminders([...prev, { id: `rem_${minutesBefore}`, minutesBefore }])
+    })
+  }
+
+  const addCustomReminder = () => {
+    const mult = customRemUnit === 'day' ? 1440 : customRemUnit === 'hour' ? 60 : 1
+    const mins = Math.max(1, Math.min(43200, Math.round((Number(customRemVal) || 1) * mult)))
+    setReminders((prev) => sanitizeReminders([...prev, { id: `rem_${mins}`, minutesBefore: mins }]))
+  }
 
   // Add link inputs
   const [newLinkUrl, setNewLinkUrl] = useState('')
@@ -320,6 +355,7 @@ export function MomentEditorModal({
         includeTime,
         startDate: startIso,
         repeat: computedRepeat,
+        reminders: sanitizeReminders(reminders),
         folderId,
         pinned,
         cover,
@@ -592,6 +628,104 @@ export function MomentEditorModal({
                     </div>
                   </div>
                 )}
+              </div>
+            )}
+          </div>
+
+          {/* Reminders & Lock-Screen Alerts */}
+          <div className="space-y-2.5 rounded-2xl border border-slate-200/70 bg-slate-900/3 p-3.5 dark:border-white/10 dark:bg-white/4">
+            <div className="flex items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
+                <Bell className="h-3.5 w-3.5 text-violet-500" />
+                Reminders
+              </label>
+              <span className="text-[11px] font-semibold text-violet-600 dark:text-violet-300">
+                {reminders.length === 0
+                  ? 'Off'
+                  : `${reminders.length} alert${reminders.length === 1 ? '' : 's'} set`}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {REMINDER_PRESETS.filter((p) => [0, 5, 10, 15, 30, 60, 1440, 10080].includes(p.minutesBefore)).map(
+                (opt) => {
+                  const active = reminders.some((r) => r.minutesBefore === opt.minutesBefore)
+                  return (
+                    <button
+                      key={opt.minutesBefore}
+                      type="button"
+                      onClick={() => toggleReminderPreset(opt.minutesBefore)}
+                      className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                        active
+                          ? 'bg-gradient-to-r from-violet-500 to-indigo-600 text-white shadow-sm'
+                          : 'bg-white/75 text-slate-700 ring-1 ring-slate-300/70 hover:bg-white dark:bg-white/8 dark:text-slate-200 dark:ring-white/15 dark:hover:bg-white/15'
+                      }`}
+                    >
+                      {opt.short}
+                    </button>
+                  )
+                },
+              )}
+            </div>
+
+            {/* Custom reminder adder */}
+            <div className="flex flex-wrap items-center gap-2 border-t border-slate-200/70 pt-2.5 text-xs font-semibold text-slate-700 dark:border-white/10 dark:text-slate-200">
+              <span>Custom:</span>
+              <input
+                type="number"
+                min={1}
+                max={999}
+                value={customRemVal}
+                onChange={(e) => setCustomRemVal(Math.max(1, Math.min(999, Math.floor(Number(e.target.value) || 1))))}
+                className="font-mono-num w-16 rounded-xl border border-slate-300/80 bg-white/90 px-2 py-1 text-center text-xs font-bold text-slate-900 outline-none focus:border-violet-500 dark:border-white/15 dark:bg-white/10 dark:text-white"
+                aria-label="Custom reminder amount"
+              />
+              <select
+                value={customRemUnit}
+                onChange={(e) => setCustomRemUnit(e.target.value as 'min' | 'hour' | 'day')}
+                className="rounded-xl border border-slate-300/80 bg-white/90 px-2.5 py-1 text-xs font-semibold text-slate-900 outline-none focus:border-violet-500 dark:border-white/15 dark:bg-white/10 dark:text-white"
+                aria-label="Custom reminder unit"
+              >
+                <option value="min" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-white">
+                  Min before
+                </option>
+                <option value="hour" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-white">
+                  Hours before
+                </option>
+                <option value="day" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-white">
+                  Days before
+                </option>
+              </select>
+              <button
+                type="button"
+                onClick={addCustomReminder}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-violet-500"
+              >
+                <Plus className="h-3 w-3" />
+                Add
+              </button>
+            </div>
+
+            {reminders.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {reminders.map((r) => (
+                  <span
+                    key={r.id}
+                    className="inline-flex items-center gap-1 rounded-full bg-violet-500/15 px-2.5 py-1 text-[11px] font-semibold text-violet-700 ring-1 ring-violet-500/25 dark:text-violet-200"
+                    title={formatReminderLabel(r.minutesBefore)}
+                  >
+                    <Bell className="h-3 w-3" />
+                    {formatReminderShort(r.minutesBefore)}
+                    <button
+                      type="button"
+                      onClick={() => setReminders((prev) => prev.filter((x) => x.minutesBefore !== r.minutesBefore))}
+                      className="ml-0.5 cursor-pointer rounded-full p-0.5 hover:bg-violet-500/25"
+                      aria-label={`Remove ${formatReminderLabel(r.minutesBefore)}`}
+                    >
+                      <X className="h-2.5 w-2.5" />
+                    </button>
+                  </span>
+                ))}
               </div>
             )}
           </div>

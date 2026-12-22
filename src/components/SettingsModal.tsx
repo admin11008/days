@@ -1,22 +1,39 @@
 import { useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
+  Bell,
+  BellOff,
   Check,
   Download,
   RefreshCw,
   RotateCcw,
+  Send,
   Settings,
+  Smartphone,
   Upload,
+  Volume2,
   X,
   AlertCircle,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import type { SyncStatus } from '../hooks/useMoments'
+import type { NotificationPrefs } from '../types'
+import { REMINDER_PRESETS } from '../lib/notifications'
 
 interface SettingsModalProps {
   syncStatus: SyncStatus
   syncError: string | null
   lastSyncedAt: number | null
+  notificationPermission: NotificationPermission | 'unsupported'
+  notificationPrefs: NotificationPrefs
+  pushSubscribed: boolean
+  pushWorkerConfigured: boolean
+  pushSyncState: 'idle' | 'synced' | 'error'
+  upcomingReminderCount: number
+  onUpdateNotificationPrefs: (patch: Partial<NotificationPrefs>) => void
+  onEnableNotifications: () => Promise<{ ok: boolean; message: string }>
+  onDisableNotifications: () => Promise<void>
+  onSendTestNotification: () => Promise<{ ok: boolean; message: string }>
   onForceSync: () => Promise<string>
   onExportJson: () => string
   onImportJson: (raw: string) => void
@@ -28,6 +45,16 @@ export function SettingsModal({
   syncStatus,
   syncError,
   lastSyncedAt,
+  notificationPermission,
+  notificationPrefs,
+  pushSubscribed,
+  pushWorkerConfigured,
+  pushSyncState,
+  upcomingReminderCount,
+  onUpdateNotificationPrefs,
+  onEnableNotifications,
+  onDisableNotifications,
+  onSendTestNotification,
   onForceSync,
   onExportJson,
   onImportJson,
@@ -36,6 +63,8 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const { user } = useAuth()
   const [syncing, setSyncing] = useState(false)
+  const [notifBusy, setNotifBusy] = useState(false)
+  const [notifMsg, setNotifMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -50,6 +79,47 @@ export function SettingsModal({
     } finally {
       setSyncing(false)
     }
+  }
+
+  const handleEnableNotif = async () => {
+    setNotifBusy(true)
+    setNotifMsg(null)
+    try {
+      const res = await onEnableNotifications()
+      setNotifMsg({ type: res.ok ? 'ok' : 'err', text: res.message })
+    } finally {
+      setNotifBusy(false)
+    }
+  }
+
+  const handleDisableNotif = async () => {
+    setNotifBusy(true)
+    setNotifMsg(null)
+    try {
+      await onDisableNotifications()
+      setNotifMsg({ type: 'ok', text: 'Notifications turned off on this device.' })
+    } finally {
+      setNotifBusy(false)
+    }
+  }
+
+  const handleTestNotif = async () => {
+    setNotifBusy(true)
+    setNotifMsg(null)
+    try {
+      const res = await onSendTestNotification()
+      setNotifMsg({ type: res.ok ? 'ok' : 'err', text: res.message })
+    } finally {
+      setNotifBusy(false)
+    }
+  }
+
+  const toggleDefaultReminder = (mins: number) => {
+    const exists = notificationPrefs.defaultReminders.includes(mins)
+    const next = exists
+      ? notificationPrefs.defaultReminders.filter((m) => m !== mins)
+      : [...notificationPrefs.defaultReminders, mins].sort((a, b) => a - b)
+    onUpdateNotificationPrefs({ defaultReminders: next })
   }
 
   const handleExport = () => {
@@ -84,6 +154,7 @@ export function SettingsModal({
   }
 
   const st = statusMeta[syncStatus]
+  const notifActive = notificationPermission === 'granted' && notificationPrefs.enabled
 
   return (
     <div
@@ -107,7 +178,7 @@ export function SettingsModal({
                 Settings
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Cloud sync &amp; data backup
+                Notifications, reminders, cloud sync &amp; backup
               </p>
             </div>
           </div>
@@ -121,7 +192,180 @@ export function SettingsModal({
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-6">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-5 sm:p-6">
+          {/* Notifications & Lock-Screen Reminders */}
+          <div className="space-y-3.5 rounded-2xl border border-violet-500/25 bg-violet-500/8 p-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                    notifActive
+                      ? 'bg-emerald-500/20 text-emerald-500'
+                      : notificationPermission === 'denied'
+                        ? 'bg-rose-500/20 text-rose-500'
+                        : 'bg-violet-500/20 text-violet-500'
+                  }`}
+                >
+                  {notifActive ? <Bell className="h-4.5 w-4.5" /> : <BellOff className="h-4.5 w-4.5" />}
+                </div>
+                <div>
+                  <p className="text-sm font-extrabold text-slate-900 dark:text-white">
+                    Notifications &amp; Reminders
+                  </p>
+                  <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {notifActive
+                      ? pushWorkerConfigured && pushSubscribed
+                        ? `Lock-screen push active (${pushSyncState === 'synced' ? 'synced' : 'syncing'}) • ${upcomingReminderCount} queued`
+                        : `Active on this device • ${upcomingReminderCount} upcoming`
+                      : notificationPermission === 'denied'
+                        ? 'Blocked in browser settings — allow notifications for days.sni.org.in'
+                        : notificationPermission === 'unsupported'
+                          ? 'Install Day to Home Screen on iPhone/iPad (Safari 16.4+) for alerts'
+                          : 'Enable alerts for upcoming moments & reminders'}
+                  </p>
+                </div>
+              </div>
+
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                  notifActive
+                    ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                    : notificationPermission === 'denied'
+                      ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300'
+                      : 'bg-slate-900/10 text-slate-600 dark:bg-white/10 dark:text-slate-300'
+                }`}
+              >
+                {notifActive ? 'ON' : notificationPermission === 'denied' ? 'Blocked' : 'OFF'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {!notifActive ? (
+                <button
+                  type="button"
+                  onClick={() => void handleEnableNotif()}
+                  disabled={notifBusy || notificationPermission === 'unsupported'}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-500 to-indigo-600 px-3.5 py-2 text-xs font-bold text-white shadow transition hover:brightness-110 disabled:opacity-50"
+                >
+                  <Bell className="h-3.5 w-3.5" />
+                  Enable Notifications
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleDisableNotif()}
+                  disabled={notifBusy}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300/80 px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-white/15 dark:text-slate-200 dark:hover:bg-white/10"
+                >
+                  <BellOff className="h-3.5 w-3.5" />
+                  Turn Off
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => void handleTestNotif()}
+                disabled={notifBusy || notificationPermission === 'unsupported'}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-emerald-600 disabled:opacity-50 dark:bg-white dark:text-slate-900 dark:hover:bg-emerald-400"
+              >
+                <Send className="h-3.5 w-3.5" />
+                Send Test Notification
+              </button>
+            </div>
+
+            {/* Toggles */}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl bg-white/65 px-3 py-2 text-xs font-semibold text-slate-800 dark:bg-white/6 dark:text-slate-200">
+                <span className="inline-flex items-center gap-1.5">
+                  <Volume2 className="h-3.5 w-3.5 text-violet-500" />
+                  Sound
+                </span>
+                <input
+                  type="checkbox"
+                  checked={notificationPrefs.sound}
+                  onChange={(e) => onUpdateNotificationPrefs({ sound: e.target.checked })}
+                  className="h-4 w-4 accent-violet-600"
+                />
+              </label>
+
+              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl bg-white/65 px-3 py-2 text-xs font-semibold text-slate-800 dark:bg-white/6 dark:text-slate-200">
+                <span className="inline-flex items-center gap-1.5">
+                  <Smartphone className="h-3.5 w-3.5 text-sky-500" />
+                  Vibrate
+                </span>
+                <input
+                  type="checkbox"
+                  checked={notificationPrefs.vibrate}
+                  onChange={(e) => onUpdateNotificationPrefs({ vibrate: e.target.checked })}
+                  className="h-4 w-4 accent-violet-600"
+                />
+              </label>
+
+              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl bg-white/65 px-3 py-2 text-xs font-semibold text-slate-800 dark:bg-white/6 dark:text-slate-200">
+                <span>Stay on Screen</span>
+                <input
+                  type="checkbox"
+                  checked={notificationPrefs.requireInteraction}
+                  onChange={(e) =>
+                    onUpdateNotificationPrefs({ requireInteraction: e.target.checked })
+                  }
+                  className="h-4 w-4 accent-violet-600"
+                />
+              </label>
+            </div>
+
+            {/* Default reminder presets for new moments */}
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                Default reminders for new moments:
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {REMINDER_PRESETS.filter((p) => [0, 5, 15, 30, 60, 1440].includes(p.minutesBefore)).map(
+                  (opt) => {
+                    const selected = notificationPrefs.defaultReminders.includes(opt.minutesBefore)
+                    return (
+                      <button
+                        key={opt.minutesBefore}
+                        type="button"
+                        onClick={() => toggleDefaultReminder(opt.minutesBefore)}
+                        className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                          selected
+                            ? 'bg-violet-600 text-white shadow-sm'
+                            : 'bg-white/75 text-slate-600 ring-1 ring-slate-300/70 dark:bg-white/8 dark:text-slate-300 dark:ring-white/15'
+                        }`}
+                      >
+                        {opt.short}
+                      </button>
+                    )
+                  },
+                )}
+              </div>
+            </div>
+
+            {!pushWorkerConfigured && (
+              <p className="rounded-xl bg-amber-500/12 px-3 py-2 text-[11px] font-medium leading-relaxed text-amber-800 dark:text-amber-200">
+                For closed-app locked-phone push delivery (even after hours in sleep mode), connect the free Cloudflare Push Worker.
+              </p>
+            )}
+
+            {notifMsg && (
+              <div
+                className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold ${
+                  notifMsg.type === 'ok'
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                }`}
+              >
+                {notifMsg.type === 'ok' ? (
+                  <Check className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span>{notifMsg.text}</span>
+              </div>
+            )}
+          </div>
+
           {/* Cloud Sync Control */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/70 bg-white/60 p-4 dark:border-white/10 dark:bg-white/5">
             <div className="min-w-0">
@@ -157,7 +401,7 @@ export function SettingsModal({
               Data Backup &amp; Workspace
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Export your moments &amp; folders metadata as JSON (uploaded video/photo files remain in this browser&apos;s IndexedDB).
+              Export your moments &amp; folders metadata as JSON.
             </p>
             <div className="flex flex-wrap gap-2">
               <button

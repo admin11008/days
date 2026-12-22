@@ -18,6 +18,7 @@ import {
   LEGACY_SEED_MOMENT_IDS,
 } from '../lib/seedData'
 import { deleteMediaBlob, deleteMediaFromCloud, ensureMediaInCloud } from '../lib/mediaDb'
+import { sanitizeReminders } from '../lib/notifications'
 import { db } from '../lib/firebase'
 
 interface WorkspaceData {
@@ -126,6 +127,7 @@ function sanitizeMomentForCloud(m: MomentItem): MomentItem {
   const safeAccent = typeof m.accentColor === 'string' && m.accentColor.trim().length > 0 ? m.accentColor.trim().slice(0, 32) : undefined
   const safeCover = typeof m.cover === 'string' && m.cover.length <= 2048 ? m.cover : undefined
   const safeRepeat = sanitizeRepeat(m.repeat)
+  const safeReminders = sanitizeReminders(m.reminders)
 
   const cleaned = stripUndefined({
     id: String(m.id || crypto.randomUUID()).slice(0, 128),
@@ -135,6 +137,7 @@ function sanitizeMomentForCloud(m: MomentItem): MomentItem {
     includeTime: Boolean(m.includeTime),
     ...(safeStart ? { startDate: safeStart } : {}),
     ...(safeRepeat ? { repeat: safeRepeat } : { repeat: null }),
+    ...(safeReminders.length > 0 ? { reminders: safeReminders } : { reminders: [] }),
     folderId: safeFolder,
     pinned: Boolean(m.pinned),
     ...(safeCover !== undefined ? { cover: safeCover } : {}),

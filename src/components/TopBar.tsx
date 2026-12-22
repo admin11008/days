@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import {
+  Bell,
   Calculator,
   CalendarDays,
   Clock,
@@ -27,6 +28,7 @@ interface TopBarProps {
   onOpenWallpapers: () => void
   onOpenSettings: () => void
   onOpenAuth: () => void
+  notificationsActive?: boolean
 }
 
 export function TopBar({
@@ -39,6 +41,7 @@ export function TopBar({
   onOpenWallpapers,
   onOpenSettings,
   onOpenAuth,
+  notificationsActive = false,
 }: TopBarProps) {
   const { mode, toggleMode } = useTheme()
   const { user, signOut } = useAuth()
@@ -124,6 +127,19 @@ export function TopBar({
         </button>
 
         <InstallButton />
+
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className="glass-subtle relative cursor-pointer rounded-xl p-2 text-slate-700 transition dark:text-slate-200"
+          title={notificationsActive ? 'Notifications active (Settings)' : 'Enable notifications & reminders'}
+          aria-label="Notifications and settings"
+        >
+          <Bell className={`h-4 w-4 ${notificationsActive ? 'text-emerald-500' : 'text-violet-500'}`} />
+          {notificationsActive && (
+            <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-emerald-400 ring-2 ring-white dark:ring-slate-900" />
+          )}
+        </button>
 
         <button
           type="button"

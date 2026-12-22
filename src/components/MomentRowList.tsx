@@ -3,7 +3,7 @@ import { Calendar, Film, Image as ImageIcon, Link2, Pencil, Pin, Trash2 } from '
 import { YouTubeIcon } from './Icons'
 import type { Folder, MomentItem } from '../types'
 import { calculateTimeDiff, formatReadableDate, getEffectiveTargetDate } from '../lib/timeUtils'
-import { CountdownDisplay, RepeatBadge, StatusBadge } from './CountdownDisplay'
+import { CountdownDisplay, ReminderBadge, RepeatBadge, StatusBadge } from './CountdownDisplay'
 import { useMomentCover } from './MediaEmbed'
 
 interface MomentRowListProps {
@@ -67,6 +67,7 @@ export function MomentRowList({
           </h3>
           <StatusBadge breakdown={breakdown} />
           <RepeatBadge repeat={moment.repeat} />
+          <ReminderBadge reminders={moment.reminders} />
           {folder && (
             <span
               className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold"

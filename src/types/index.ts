@@ -59,6 +59,21 @@ export interface RepeatRule {
   weekdays?: number[]
 }
 
+export interface ReminderOffset {
+  id: string
+  /** Minutes before the target date/time (0 = exact time, 1440 = 1 day before, etc.) */
+  minutesBefore: number
+}
+
+export interface NotificationPrefs {
+  enabled: boolean
+  sound: boolean
+  vibrate: boolean
+  requireInteraction: boolean
+  /** Default reminder offsets (minutesBefore) applied to new moments */
+  defaultReminders: number[]
+}
+
 export interface MomentItem {
   id: string
   title: string
@@ -71,6 +86,8 @@ export interface MomentItem {
   startDate?: string
   /** Optional recurrence rule */
   repeat?: RepeatRule | null
+  /** Optional reminders (minutes before target / next occurrence) */
+  reminders?: ReminderOffset[]
   folderId: string | null
   pinned: boolean
   /** Optional cover style: wallpaper preset ID, 'media:<id>', 'embed:<id>', 'url:<url>', or undefined (auto) */

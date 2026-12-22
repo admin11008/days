@@ -21,7 +21,7 @@ import {
   formatSummaryLine,
   getEffectiveTargetDate,
 } from '../lib/timeUtils'
-import { CountdownDisplay, RepeatBadge, StatusBadge } from './CountdownDisplay'
+import { CountdownDisplay, ReminderBadge, RepeatBadge, StatusBadge } from './CountdownDisplay'
 import { EmbedLinkCard, UploadedMediaCard, useMomentCover } from './MediaEmbed'
 
 interface MomentDetailModalProps {
@@ -105,6 +105,7 @@ export function MomentDetailModal({
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusBadge breakdown={b} onCover />
                   <RepeatBadge repeat={moment.repeat} onCover />
+                  <ReminderBadge reminders={moment.reminders} onCover />
                   {folder && (
                     <span
                       className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-white ring-1 ring-white/25 backdrop-blur-md"

@@ -1,6 +1,34 @@
-import { Repeat } from 'lucide-react'
+import { Bell, Repeat } from 'lucide-react'
 import { calculateTimeDiff, formatRepeatLabel, pad2, type TimeBreakdown } from '../lib/timeUtils'
-import type { RepeatRule } from '../types'
+import { formatReminderShort } from '../lib/notifications'
+import type { ReminderOffset, RepeatRule } from '../types'
+
+export function ReminderBadge({
+  reminders,
+  onCover = false,
+}: {
+  reminders?: ReminderOffset[]
+  onCover?: boolean
+}) {
+  if (!reminders || reminders.length === 0) return null
+  const label =
+    reminders.length === 1
+      ? formatReminderShort(reminders[0].minutesBefore)
+      : `${reminders.length}`
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wide ${
+        onCover
+          ? 'bg-violet-500/30 text-violet-100 ring-1 ring-violet-300/40 backdrop-blur-md'
+          : 'bg-violet-500/15 text-violet-700 ring-1 ring-violet-500/25 dark:text-violet-300 dark:ring-violet-400/25'
+      }`}
+      title={`${reminders.length} reminder${reminders.length === 1 ? '' : 's'} set`}
+    >
+      <Bell className="h-2.5 w-2.5" />
+      {label}
+    </span>
+  )
+}
 
 export function RepeatBadge({
   repeat,

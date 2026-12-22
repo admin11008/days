@@ -1,5 +1,5 @@
-/* Day — service worker (offline app shell + fast asset cache + live update notifications) */
-const CACHE = 'day-cache-v10'
+/* Day — service worker (offline shell + live update + lock-screen Web Push & reminders) */
+const CACHE = 'day-cache-v11'
 const CORE = [
   '/',
   '/index.html',
@@ -31,6 +31,102 @@ self.addEventListener('message', (event) => {
   if (event.data?.type === 'SKIP_WAITING') {
     self.skipWaiting()
   }
+})
+
+/** Lock-screen Web Push handler (fires even when phone is locked & app is closed) */
+self.addEventListener('push', (event) => {
+  let payload = {
+    title: 'Day Reminder',
+    body: 'You have an upcoming moment.',
+    url: '/',
+    tag: 'day-push',
+    momentId: null,
+    vibrate: true,
+    sound: true,
+    requireInteraction: true,
+  }
+
+  if (event.data) {
+    try {
+      const parsed = event.data.json()
+      payload = { ...payload, ...parsed }
+    } catch {
+      try {
+        payload.body = event.data.text() || payload.body
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  const options = {
+    body: payload.body,
+    icon: '/icons/icon-192.png',
+    badge: '/icons/icon-192.png',
+    tag: payload.tag || 'day-reminder',
+    renotify: true,
+    requireInteraction: payload.requireInteraction !== false,
+    silent: payload.sound === false,
+    vibrate: payload.vibrate !== false ? [220, 100, 220, 100, 300] : undefined,
+    actions: [
+      { action: 'open', title: 'Open Day' },
+      { action: 'snooze', title: 'Snooze 10m' },
+    ],
+    data: {
+      url: payload.url || '/',
+      momentId: payload.momentId || null,
+      title: payload.title,
+      body: payload.body,
+    },
+  }
+
+  event.waitUntil(self.registration.showNotification(payload.title, options))
+})
+
+/** Handle notification tap & Snooze 10m button */
+self.addEventListener('notificationclick', (event) => {
+  const notif = event.notification
+  const data = notif.data || {}
+  const action = event.action
+  notif.close()
+
+  if (action === 'snooze') {
+    event.waitUntil(
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+        if (clients.length > 0) {
+          clients[0].postMessage({
+            type: 'SNOOZE_REMINDER',
+            momentId: data.momentId || null,
+            title: data.title || notif.title,
+            body: data.body || notif.body,
+            delayMs: 10 * 60_000,
+          })
+          return
+        }
+        // Fallback when no tab is open: re-show locally after brief wait? OS suspends SW timers,
+        // so store intent for next open via URL parameter if needed.
+      }),
+    )
+    return
+  }
+
+  const targetUrl = data.url || '/'
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client) {
+          if (data.momentId) {
+            client.postMessage({ type: 'OPEN_MOMENT', momentId: data.momentId })
+          }
+          return client.focus()
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl)
+      }
+      return undefined
+    }),
+  )
 })
 
 self.addEventListener('fetch', (event) => {

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { AlertCircle, CalendarClock, Clock, History, Plus, Sparkles, X } from 'lucide-react'
+import { AlertCircle, Bell, CalendarClock, Clock, History, Plus, Sparkles, X } from 'lucide-react'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { ThemeProvider } from './contexts/ThemeContext'
 import { useNow } from './hooks/useNow'
 import { useMoments } from './hooks/useMoments'
+import { useNotifications } from './hooks/useNotifications'
 import { getEffectiveTargetDate, isSameLocalDay } from './lib/timeUtils'
 import { FOLDER_COLORS, FOLDER_EMOJIS } from './lib/seedData'
 import type {
@@ -62,16 +63,22 @@ function Dashboard() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [authModalOpen, setAuthModalOpen] = useState(false)
 
-  // Home-screen app shortcuts: /?action=new and /?view=calendar
+  // Home-screen app shortcuts: /?action=new, /?view=calendar, and /?moment=<id> (from notification tap)
   useEffect(() => {
     if (!user) return
     const params = new URLSearchParams(window.location.search)
     if (params.get('view') === 'calendar') setViewMode('calendar')
     if (params.get('action') === 'new') setEditorOpen(true)
-    if (params.has('view') || params.has('action')) {
+    const openId = params.get('moment')
+    if (openId) setDetailMomentId(openId)
+    if (params.has('view') || params.has('action') || params.has('moment')) {
       window.history.replaceState(null, '', window.location.pathname)
     }
   }, [user])
+
+  const notifications = useNotifications(user, store.moments, (id) => {
+    setDetailMomentId(id)
+  })
 
   const folderMap = useMemo(
     () => new Map(store.folders.map((f) => [f.id, f])),
@@ -300,6 +307,9 @@ function Dashboard() {
             onOpenWallpapers={() => setWallpaperOpen(true)}
             onOpenSettings={() => setSettingsOpen(true)}
             onOpenAuth={() => setAuthModalOpen(true)}
+            notificationsActive={
+              notifications.permission === 'granted' && notifications.prefs.enabled
+            }
           />
 
           {/* Surface real sync errors if any occur */}
@@ -578,6 +588,7 @@ function Dashboard() {
             defaultFolderId={selectedFolderId}
             presetTargetDate={presetFromCalc?.iso}
             presetTitle={presetFromCalc?.title}
+            defaultReminderMinutes={notifications.prefs.defaultReminders}
             folders={store.folders}
             now={now}
             onSave={handleSaveMoment}
@@ -640,12 +651,76 @@ function Dashboard() {
             syncStatus={store.syncStatus}
             syncError={store.syncError}
             lastSyncedAt={store.lastSyncedAt}
+            notificationPermission={notifications.permission}
+            notificationPrefs={notifications.prefs}
+            pushSubscribed={notifications.pushSubscribed}
+            pushWorkerConfigured={notifications.pushWorkerConfigured}
+            pushSyncState={notifications.pushSyncState}
+            upcomingReminderCount={notifications.upcomingJobs.length}
+            onUpdateNotificationPrefs={notifications.updatePrefs}
+            onEnableNotifications={notifications.enableNotifications}
+            onDisableNotifications={notifications.disableNotifications}
+            onSendTestNotification={notifications.sendTestNotification}
             onForceSync={store.forceSyncNow}
             onExportJson={store.exportJson}
             onImportJson={store.importJson}
             onResetSamples={store.resetToSamples}
             onClose={() => setSettingsOpen(false)}
           />
+        )}
+
+        {/* In-app Reminder Alert Banner (with Open & Snooze 10m) */}
+        {notifications.toast && (
+          <motion.div
+            initial={{ opacity: 0, y: -24, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -20, scale: 0.96 }}
+            className="fixed top-4 right-3 left-3 z-[95] mx-auto flex max-w-md flex-col gap-3 rounded-3xl border border-violet-400/40 bg-slate-950/92 p-4 text-white shadow-2xl backdrop-blur-xl sm:left-auto sm:right-5"
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 to-indigo-600 shadow">
+                <Bell className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-[10px] font-bold tracking-widest text-violet-300 uppercase">
+                  Reminder
+                </p>
+                <p className="truncate text-sm font-extrabold">{notifications.toast.title}</p>
+                <p className="mt-0.5 text-xs text-slate-300">{notifications.toast.body}</p>
+              </div>
+              <button
+                type="button"
+                onClick={notifications.dismissToast}
+                className="cursor-pointer rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+                aria-label="Dismiss reminder"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex gap-2">
+              {notifications.toast.momentId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (notifications.toast?.momentId) {
+                      setDetailMomentId(notifications.toast.momentId)
+                    }
+                    notifications.dismissToast()
+                  }}
+                  className="flex-1 cursor-pointer rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-indigo-500"
+                >
+                  Open
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => notifications.toast && notifications.snoozeToast(notifications.toast, 10)}
+                className="flex-1 cursor-pointer rounded-xl bg-white/12 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/20"
+              >
+                Snooze 10m
+              </button>
+            </div>
+          </motion.div>
         )}
 
         {authModalOpen && <AuthModal onClose={() => setAuthModalOpen(false)} />}

@@ -2,7 +2,7 @@ import { motion } from 'framer-motion'
 import { Calendar, Sparkles } from 'lucide-react'
 import type { Folder, MomentItem } from '../types'
 import { calculateTimeDiff, formatReadableDate, getEffectiveTargetDate } from '../lib/timeUtils'
-import { CountdownDisplay, RepeatBadge, StatusBadge } from './CountdownDisplay'
+import { CountdownDisplay, ReminderBadge, RepeatBadge, StatusBadge } from './CountdownDisplay'
 
 interface MomentTimelineProps {
   moments: MomentItem[]
@@ -54,6 +54,7 @@ export function MomentTimeline({ moments, folders, now, onOpen }: MomentTimeline
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge breakdown={b} />
               <RepeatBadge repeat={m.repeat} />
+              <ReminderBadge reminders={m.reminders} />
               {folder && (
                 <span
                   className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold"
