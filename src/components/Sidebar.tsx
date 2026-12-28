@@ -28,6 +28,7 @@ interface SidebarProps {
   onDeleteFolder: (folder: Folder) => void
   mobileOpen: boolean
   onCloseMobile: () => void
+  onReplayIntro?: () => void
 }
 
 export function Sidebar({
@@ -43,6 +44,7 @@ export function Sidebar({
   onDeleteFolder,
   mobileOpen,
   onCloseMobile,
+  onReplayIntro,
 }: SidebarProps) {
   const counts = {
     all: moments.length,
@@ -96,8 +98,16 @@ export function Sidebar({
     <div className="flex h-full flex-col">
       {/* Brand header */}
       <div className="flex items-center justify-between px-4 pt-5 pb-4">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 via-sky-500 to-indigo-600 text-white shadow-md shadow-indigo-500/25">
+        <button
+          type="button"
+          onClick={() => {
+            onCloseMobile()
+            onReplayIntro?.()
+          }}
+          className="group flex cursor-pointer items-center gap-2.5 rounded-2xl p-1 text-left transition hover:bg-slate-900/5 dark:hover:bg-white/6"
+          title="Replay Day intro"
+        >
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 via-sky-500 to-indigo-600 text-white shadow-md shadow-indigo-500/25 transition group-hover:scale-105">
             <Clock className="h-5 w-5" />
           </div>
           <div>
@@ -108,7 +118,7 @@ export function Sidebar({
               Live Time Studio
             </p>
           </div>
-        </div>
+        </button>
         <button
           type="button"
           onClick={onCloseMobile}

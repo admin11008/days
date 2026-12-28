@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { AlertCircle, Bell, CalendarClock, Clock, History, Plus, Sparkles, X } from 'lucide-react'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
@@ -35,8 +35,9 @@ import { DateCalculatorModal } from './components/DateCalculatorModal'
 import { SettingsModal } from './components/SettingsModal'
 import { MobileNav } from './components/MobileNav'
 import { AppUpdateBanner, InstallPopup } from './components/InstallPrompt'
+import { IntroSplash } from './components/IntroSplash'
 
-function Dashboard() {
+function Dashboard({ onReplayIntro }: { onReplayIntro: () => void }) {
   const { user, loading } = useAuth()
   const now = useNow()
   const useCloudSync = Boolean(user && !user.isLocalDemo && user.provider !== 'guest')
@@ -289,6 +290,7 @@ function Dashboard() {
           onDeleteFolder={handleDeleteFolder}
           mobileOpen={mobileSidebarOpen}
           onCloseMobile={() => setMobileSidebarOpen(false)}
+          onReplayIntro={onReplayIntro}
         />
 
         {/* Main workspace column */}
@@ -730,12 +732,17 @@ function Dashboard() {
 }
 
 export default function App() {
+  const [showIntro, setShowIntro] = useState(true)
+  const handleIntroFinish = useCallback(() => setShowIntro(false), [])
+  const handleReplayIntro = useCallback(() => setShowIntro(true), [])
+
   return (
     <ThemeProvider>
       <AuthProvider>
-        <Dashboard />
+        <Dashboard onReplayIntro={handleReplayIntro} />
         <InstallPopup />
         <AppUpdateBanner />
+        <IntroSplash visible={showIntro} onFinish={handleIntroFinish} />
       </AuthProvider>
     </ThemeProvider>
   )
