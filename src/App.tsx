@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { AlertCircle, Bell, CalendarClock, Clock, History, Plus, Sparkles, X } from 'lucide-react'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
@@ -733,8 +733,68 @@ function Dashboard({ onReplayIntro }: { onReplayIntro: () => void }) {
 
 export default function App() {
   const [showIntro, setShowIntro] = useState(true)
+  const [introReplayKey, setIntroReplayKey] = useState(0)
+  const hiddenAtRef = useRef<number | null>(null)
+
   const handleIntroFinish = useCallback(() => setShowIntro(false), [])
-  const handleReplayIntro = useCallback(() => setShowIntro(true), [])
+  const handleReplayIntro = useCallback(() => {
+    setIntroReplayKey((k) => k + 1)
+    setShowIntro(true)
+  }, [])
+
+  // Replay cinematic intro every time the app is opened or resumed from background
+  useEffect(() => {
+    const win = window as { __daySuppressIntroUntil?: number }
+    const isSuppressed = () => Date.now() < (win.__daySuppressIntroUntil ?? 0)
+
+    const onFileInputClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target instanceof HTMLInputElement && target.type === 'file') {
+        win.__daySuppressIntroUntil = Date.now() + 45_000
+      } else if (target?.closest?.('label')?.querySelector('input[type="file"]')) {
+        win.__daySuppressIntroUntil = Date.now() + 45_000
+      }
+    }
+
+    const onFileInputChangeOrCancel = (e: Event) => {
+      const target = e.target as HTMLElement | null
+      if (target instanceof HTMLInputElement && target.type === 'file') {
+        win.__daySuppressIntroUntil = Date.now() + 1_200
+      }
+    }
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAtRef.current = Date.now()
+        return
+      }
+      const hiddenAt = hiddenAtRef.current
+      hiddenAtRef.current = null
+      if (hiddenAt !== null && Date.now() - hiddenAt >= 1_500 && !isSuppressed()) {
+        handleReplayIntro()
+      }
+    }
+
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted && !isSuppressed()) {
+        handleReplayIntro()
+      }
+    }
+
+    document.addEventListener('click', onFileInputClick, true)
+    document.addEventListener('change', onFileInputChangeOrCancel, true)
+    document.addEventListener('cancel', onFileInputChangeOrCancel, true)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    window.addEventListener('pageshow', onPageShow)
+
+    return () => {
+      document.removeEventListener('click', onFileInputClick, true)
+      document.removeEventListener('change', onFileInputChangeOrCancel, true)
+      document.removeEventListener('cancel', onFileInputChangeOrCancel, true)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.removeEventListener('pageshow', onPageShow)
+    }
+  }, [handleReplayIntro])
 
   return (
     <ThemeProvider>
@@ -742,7 +802,11 @@ export default function App() {
         <Dashboard onReplayIntro={handleReplayIntro} />
         <InstallPopup />
         <AppUpdateBanner />
-        <IntroSplash visible={showIntro} onFinish={handleIntroFinish} />
+        <IntroSplash
+          visible={showIntro}
+          replayKey={introReplayKey}
+          onFinish={handleIntroFinish}
+        />
       </AuthProvider>
     </ThemeProvider>
   )

@@ -159,11 +159,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signInWithGoogle = async (demoEmail?: string, demoName?: string) => {
     if (isFirebaseConfigured && auth && googleProvider) {
+      const win = window as { __daySuppressIntroUntil?: number }
+      win.__daySuppressIntroUntil = Date.now() + 90_000
       try {
         await signInWithPopup(auth, googleProvider)
         return
       } catch (err) {
         throw new Error(friendlyAuthError(err))
+      } finally {
+        win.__daySuppressIntroUntil = Date.now() + 2_500
       }
     }
 

@@ -1,22 +1,59 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
+import { Volume2, VolumeX } from 'lucide-react'
+import {
+  isIntroSoundEnabled,
+  setIntroSoundEnabled,
+  startIntroSound,
+  type IntroAudioHandle,
+} from '../lib/introSound'
 
 interface IntroSplashProps {
   visible: boolean
+  replayKey?: number
   onFinish: () => void
 }
 
 const TITLE_LETTERS = ['D', 'A', 'Y']
 const TICKS = Array.from({ length: 12 }, (_, i) => i)
 
-export function IntroSplash({ visible, onFinish }: IntroSplashProps) {
+export function IntroSplash({ visible, replayKey = 0, onFinish }: IntroSplashProps) {
   const [exiting, setExiting] = useState(false)
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => isIntroSoundEnabled())
+  const [audioState, setAudioState] = useState<'playing' | 'blocked' | 'muted'>(() =>
+    isIntroSoundEnabled() ? 'blocked' : 'muted',
+  )
+  const audioRef = useRef<IntroAudioHandle | null>(null)
+  const skipTimerRef = useRef<number | null>(null)
+  const onFinishRef = useRef(onFinish)
+
+  useEffect(() => {
+    onFinishRef.current = onFinish
+  }, [onFinish])
 
   useEffect(() => {
     if (!visible) {
       setExiting(false)
+      audioRef.current?.stop()
+      audioRef.current = null
+      if (skipTimerRef.current !== null) {
+        window.clearTimeout(skipTimerRef.current)
+        skipTimerRef.current = null
+      }
       return
     }
+
+    setExiting(false)
+    if (skipTimerRef.current !== null) {
+      window.clearTimeout(skipTimerRef.current)
+      skipTimerRef.current = null
+    }
+
+    const enabledNow = isIntroSoundEnabled()
+    setSoundEnabled(enabledNow)
+    audioRef.current?.stop()
+    audioRef.current = startIntroSound(enabledNow, setAudioState)
+
     const reduced =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -24,30 +61,86 @@ export function IntroSplash({ visible, onFinish }: IntroSplashProps) {
     const totalMs = reduced ? 900 : 3500
     const exitTimer = window.setTimeout(() => setExiting(true), totalMs - 550)
     const doneTimer = window.setTimeout(() => {
-      onFinish()
+      audioRef.current?.stop()
+      audioRef.current = null
+      onFinishRef.current()
     }, totalMs)
 
     return () => {
       window.clearTimeout(exitTimer)
       window.clearTimeout(doneTimer)
+      if (skipTimerRef.current !== null) {
+        window.clearTimeout(skipTimerRef.current)
+        skipTimerRef.current = null
+      }
+      audioRef.current?.stop()
+      audioRef.current = null
     }
-  }, [visible, onFinish])
+  }, [visible, replayKey])
+
+  // Automatically unlock Web Audio on first user interaction when autoplay was blocked
+  useEffect(() => {
+    if (!visible || !soundEnabled || audioState !== 'blocked') return
+    const unlock = () => {
+      void audioRef.current?.unlockAndPlay()
+    }
+    window.addEventListener('pointerdown', unlock, { once: true })
+    window.addEventListener('keydown', unlock, { once: true })
+    return () => {
+      window.removeEventListener('pointerdown', unlock)
+      window.removeEventListener('keydown', unlock)
+    }
+  }, [visible, soundEnabled, audioState])
 
   const handleSkip = () => {
+    if (skipTimerRef.current !== null) return
     setExiting(true)
-    window.setTimeout(onFinish, 180)
+    audioRef.current?.stop()
+    audioRef.current = null
+    skipTimerRef.current = window.setTimeout(() => {
+      skipTimerRef.current = null
+      onFinishRef.current()
+    }, 180)
+  }
+
+  const handleStageClick = () => {
+    if (soundEnabled && audioState === 'blocked') {
+      void audioRef.current?.unlockAndPlay()
+      return
+    }
+    handleSkip()
+  }
+
+  const handleToggleSound = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation()
+    if (!soundEnabled) {
+      setSoundEnabled(true)
+      setIntroSoundEnabled(true)
+      audioRef.current?.stop()
+      audioRef.current = startIntroSound(true, setAudioState)
+      return
+    }
+    if (audioState === 'blocked') {
+      void audioRef.current?.unlockAndPlay()
+      return
+    }
+    setSoundEnabled(false)
+    setIntroSoundEnabled(false)
+    audioRef.current?.stop()
+    audioRef.current = null
+    setAudioState('muted')
   }
 
   return (
     <AnimatePresence>
       {visible && (
         <motion.div
-          key="day-cinema-intro"
+          key={`day-cinema-intro-${replayKey}`}
           initial={{ opacity: 1 }}
           animate={exiting ? { opacity: 0, scale: 1.07 } : { opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 1.08 }}
           transition={{ duration: 0.62, ease: [0.22, 1, 0.36, 1] }}
-          onClick={handleSkip}
+          onClick={handleStageClick}
           className="fixed inset-0 z-[120] flex cursor-pointer items-center justify-center overflow-hidden bg-[#02040a] select-none"
           role="dialog"
           aria-label="Day — Live Time Studio opening intro"
@@ -264,6 +357,43 @@ export function IntroSplash({ visible, onFinish }: IntroSplashProps) {
               Live Time Studio
             </motion.p>
           </div>
+
+          {/* Bottom-left cinematic sound toggle / autoplay unlock pill */}
+          <motion.button
+            type="button"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: soundEnabled && audioState === 'blocked' ? 1 : 0.78 }}
+            whileHover={{ opacity: 1 }}
+            transition={{ delay: 0.25 }}
+            onClick={handleToggleSound}
+            aria-label={
+              !soundEnabled
+                ? 'Unmute intro sound'
+                : audioState === 'blocked'
+                  ? 'Tap to enable intro sound'
+                  : 'Mute intro sound'
+            }
+            className={`absolute left-5 bottom-[max(1.2rem,calc(env(safe-area-inset-bottom)+1rem))] z-20 inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-semibold tracking-wider text-white uppercase ring-1 backdrop-blur-md transition sm:bottom-[calc(9vh+1rem)] ${
+              soundEnabled && audioState === 'blocked'
+                ? 'animate-pulse bg-sky-500/30 ring-sky-300/70 hover:bg-sky-500/45'
+                : soundEnabled
+                  ? 'bg-white/10 ring-white/25 hover:bg-white/20'
+                  : 'bg-black/40 text-white/75 ring-white/15 hover:bg-white/15 hover:text-white'
+            }`}
+          >
+            {soundEnabled ? (
+              <Volume2 className="h-3.5 w-3.5 shrink-0" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5 shrink-0" />
+            )}
+            <span>
+              {!soundEnabled
+                ? 'Muted'
+                : audioState === 'blocked'
+                  ? 'Tap for Sound'
+                  : 'Sound On'}
+            </span>
+          </motion.button>
 
           {/* Discreet Skip button */}
           <motion.button
