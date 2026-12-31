@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
+import { checkRateLimit } from '../lib/security'
 import { InstallButton } from './InstallPrompt'
 
 function GoogleIcon() {
@@ -72,6 +73,11 @@ export function AuthModal({ fullScreen = false, onClose }: AuthModalProps) {
     e.preventDefault()
     setError(null)
     setNotice(null)
+    const rl = checkRateLimit(mode === 'forgot' ? 'auth_reset' : 'auth_submit', mode === 'forgot' ? 4 : 8, 60_000)
+    if (!rl.allowed) {
+      setError(`Too many attempts. Please wait ${rl.retryAfterSec}s before trying again.`)
+      return
+    }
     setBusy(true)
     try {
       if (mode === 'signin') {

@@ -1,5 +1,5 @@
 import { verifyFirebaseIdToken } from './firebaseAuth'
-import { sendWebPush, type PushSubscriptionJSON, type VapidKeys } from './webpush'
+import { sendWebPush, validatePushSubscription, type PushSubscriptionJSON, type VapidKeys } from './webpush'
 
 export interface Env {
   PUSH_STORE: KVNamespace
@@ -36,6 +36,7 @@ interface StoredRecord {
   updatedAt: number
 }
 
+const MAX_REQUEST_BODY_BYTES = 128 * 1024 // 128 KB max JSON payload
 const ALLOWED_ORIGINS = new Set([
   'https://days.sni.org.in',
   'https://days-sni-app.web.app',
@@ -43,15 +44,20 @@ const ALLOWED_ORIGINS = new Set([
   'http://localhost:5173',
 ])
 
-function corsHeaders(req: Request): HeadersInit {
+function corsHeaders(req: Request): Record<string, string> {
   const origin = req.headers.get('Origin') || ''
-  const allow = ALLOWED_ORIGINS.has(origin) ? origin : 'https://days.sni.org.in'
-  return {
-    'Access-Control-Allow-Origin': allow,
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-    'Access-Control-Max-Age': '86400',
+  const headers: Record<string, string> = {
+    Vary: 'Origin',
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store',
   }
+  if (ALLOWED_ORIGINS.has(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin
+    headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
+    headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization'
+    headers['Access-Control-Max-Age'] = '86400'
+  }
+  return headers
 }
 
 function jsonResponse(req: Request, body: unknown, status = 200): Response {
@@ -59,6 +65,30 @@ function jsonResponse(req: Request, body: unknown, status = 200): Response {
     status,
     headers: { 'Content-Type': 'application/json', ...corsHeaders(req) },
   })
+}
+
+async function readJsonBounded<T>(req: Request): Promise<T> {
+  const contentLength = Number(req.headers.get('content-length') || 0)
+  if (Number.isFinite(contentLength) && contentLength > MAX_REQUEST_BODY_BYTES) {
+    throw Object.assign(new Error('Payload too large'), { status: 413 })
+  }
+  const text = await req.text()
+  if (text.length > MAX_REQUEST_BODY_BYTES) {
+    throw Object.assign(new Error('Payload too large'), { status: 413 })
+  }
+  try {
+    return JSON.parse(text) as T
+  } catch {
+    throw Object.assign(new Error('Invalid JSON body'), { status: 400 })
+  }
+}
+
+function sanitizeRelativeUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '/'
+  const trimmed = raw.trim()
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) return '/'
+  if (/[\u0000-\u001f\u007f]/.test(trimmed)) return '/'
+  return trimmed.slice(0, 240)
 }
 
 async function sha256Hex(input: string): Promise<string> {
@@ -73,26 +103,47 @@ function getVapid(env: Env): VapidKeys {
   return {
     publicKey: env.VAPID_PUBLIC_KEY.trim(),
     privateJwk: JSON.parse(env.VAPID_PRIVATE_JWK.trim()) as JsonWebKey,
-    subject: (env.VAPID_SUBJECT || 'mailto:admin11008@gmail.com').trim(),
+    subject: (env.VAPID_SUBJECT || 'mailto:support@sni.org.in').trim(),
   }
 }
 
 async function requireAuth(req: Request, env: Env): Promise<{ uid: string; email?: string }> {
   const auth = req.headers.get('Authorization') || ''
-  if (!auth.startsWith('Bearer ')) throw new Error('Missing Bearer token')
+  if (!auth.startsWith('Bearer ')) throw Object.assign(new Error('Unauthorized'), { status: 401 })
   return verifyFirebaseIdToken(auth.slice(7).trim(), env.FIREBASE_PROJECT_ID)
+}
+
+/** Per-user sliding bucket rate limiter in KV (protects push/KV quotas from abuse) */
+async function enforceRateLimit(
+  env: Env,
+  uid: string,
+  action: 'sync' | 'test' | 'unsub',
+  maxPerWindow: number,
+  windowSec: number,
+): Promise<boolean> {
+  const bucket = Math.floor(Date.now() / (windowSec * 1000))
+  const key = `rl:${action}:${uid}:${bucket}`
+  const currentRaw = await env.PUSH_STORE.get(key)
+  const count = currentRaw ? Number(currentRaw) || 0 : 0
+  if (count >= maxPerWindow) return false
+  await env.PUSH_STORE.put(key, String(count + 1), { expirationTtl: windowSec + 30 })
+  return true
 }
 
 async function handleSync(req: Request, env: Env): Promise<Response> {
   const { uid } = await requireAuth(req, env)
-  const body = (await req.json()) as {
-    subscription?: PushSubscriptionJSON
-    jobs?: ReminderJob[]
-    prefs?: PushPrefs
+  if (!(await enforceRateLimit(env, uid, 'sync', 30, 60))) {
+    return jsonResponse(req, { error: 'Too many requests. Please wait a moment.' }, 429)
   }
 
-  if (!body.subscription?.endpoint || !body.subscription.keys?.p256dh || !body.subscription.keys?.auth) {
-    return jsonResponse(req, { error: 'Invalid push subscription' }, 400)
+  const body = await readJsonBounded<{
+    subscription?: unknown
+    jobs?: ReminderJob[]
+    prefs?: PushPrefs
+  }>(req)
+
+  if (!validatePushSubscription(body.subscription)) {
+    return jsonResponse(req, { error: 'Invalid or unsupported push subscription' }, 400)
   }
 
   const endpointHash = await sha256Hex(body.subscription.endpoint)
@@ -111,9 +162,9 @@ async function handleSync(req: Request, env: Env): Promise<Response> {
           title: j.title.slice(0, 180),
           body: String(j.body || '').slice(0, 260),
           triggerAt: Math.floor(j.triggerAt),
-          minutesBefore: Math.max(0, Math.round(Number(j.minutesBefore) || 0)),
-          targetDate: String(j.targetDate || ''),
-          url: String(j.url || '/').slice(0, 240),
+          minutesBefore: Math.max(0, Math.min(43200, Math.round(Number(j.minutesBefore) || 0))),
+          targetDate: String(j.targetDate || '').slice(0, 64),
+          url: sanitizeRelativeUrl(j.url),
         }))
     : []
 
@@ -136,10 +187,15 @@ async function handleSync(req: Request, env: Env): Promise<Response> {
 }
 
 async function handleTest(req: Request, env: Env): Promise<Response> {
-  await requireAuth(req, env)
-  const body = (await req.json()) as { subscription?: PushSubscriptionJSON }
-  if (!body.subscription?.endpoint) {
-    return jsonResponse(req, { error: 'Missing push subscription' }, 400)
+  const { uid } = await requireAuth(req, env)
+  // Strict limit on test pushes to prevent notification spam
+  if (!(await enforceRateLimit(env, uid, 'test', 6, 300))) {
+    return jsonResponse(req, { error: 'Too many test notifications. Try again in a few minutes.' }, 429)
+  }
+
+  const body = await readJsonBounded<{ subscription?: unknown }>(req)
+  if (!validatePushSubscription(body.subscription)) {
+    return jsonResponse(req, { error: 'Invalid or unsupported push subscription' }, 400)
   }
 
   const res = await sendWebPush(
@@ -157,15 +213,21 @@ async function handleTest(req: Request, env: Env): Promise<Response> {
   )
 
   if (!res.ok) {
-    return jsonResponse(req, { ok: false, status: res.status, error: res.error }, 502)
+    return jsonResponse(req, { ok: false, error: 'Push delivery failed' }, 502)
   }
-  return jsonResponse(req, { ok: true, status: res.status })
+  return jsonResponse(req, { ok: true })
 }
 
 async function handleUnsubscribe(req: Request, env: Env): Promise<Response> {
   const { uid } = await requireAuth(req, env)
-  const body = (await req.json()) as { endpoint?: string }
-  if (!body.endpoint) return jsonResponse(req, { error: 'Missing endpoint' }, 400)
+  if (!(await enforceRateLimit(env, uid, 'unsub', 20, 60))) {
+    return jsonResponse(req, { error: 'Too many requests' }, 429)
+  }
+
+  const body = await readJsonBounded<{ endpoint?: string }>(req)
+  if (!body.endpoint || typeof body.endpoint !== 'string') {
+    return jsonResponse(req, { error: 'Missing endpoint' }, 400)
+  }
   const endpointHash = await sha256Hex(body.endpoint)
   await env.PUSH_STORE.delete(`sub:${uid}:${endpointHash}`)
   return jsonResponse(req, { ok: true })
@@ -186,7 +248,7 @@ async function processDueReminders(env: Env): Promise<void> {
     for (const k of listed.keys) {
       totalChecked += 1
       const record = (await env.PUSH_STORE.get(k.name, 'json')) as StoredRecord | null
-      if (!record || !record.subscription?.endpoint) continue
+      if (!record || !validatePushSubscription(record.subscription)) continue
 
       const sentSet = new Set(record.sentJobIds || [])
       let dirty = false
@@ -202,7 +264,7 @@ async function processDueReminders(env: Env): Promise<void> {
               body: job.body,
               tag: job.jobId,
               momentId: job.momentId,
-              url: job.url || '/',
+              url: sanitizeRelativeUrl(job.url),
               vibrate: record.prefs?.vibrate !== false,
               sound: record.prefs?.sound !== false,
               requireInteraction: record.prefs?.requireInteraction !== false,
@@ -218,7 +280,7 @@ async function processDueReminders(env: Env): Promise<void> {
             expired = true
             break
           } else {
-            console.log(JSON.stringify({ event: 'push_send_failed', status: pushRes.status, key: k.name }))
+            console.log(JSON.stringify({ event: 'push_send_failed', status: pushRes.status }))
           }
         }
       }
@@ -227,7 +289,6 @@ async function processDueReminders(env: Env): Promise<void> {
         await env.PUSH_STORE.delete(k.name)
       } else if (dirty) {
         record.sentJobIds = Array.from(sentSet).slice(-300)
-        // Drop very old jobs to keep KV documents tiny
         record.jobs = record.jobs.filter((j) => j.triggerAt >= nowMs - 24 * 3600_000)
         await env.PUSH_STORE.put(k.name, JSON.stringify(record))
       }
@@ -242,6 +303,10 @@ async function processDueReminders(env: Env): Promise<void> {
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     if (req.method === 'OPTIONS') {
+      const origin = req.headers.get('Origin') || ''
+      if (origin && !ALLOWED_ORIGINS.has(origin)) {
+        return new Response(null, { status: 403 })
+      }
       return new Response(null, { status: 204, headers: corsHeaders(req) })
     }
 
@@ -261,10 +326,25 @@ export default {
       }
       return jsonResponse(req, { error: 'Not found' }, 404)
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
+      const status = (err as { status?: number })?.status
+      const msg = err instanceof Error ? err.message : ''
       const isAuth =
-        msg.includes('token') || msg.includes('Token') || msg.includes('Bearer') || msg.includes('issuer') || msg.includes('audience')
-      return jsonResponse(req, { error: msg }, isAuth ? 401 : 500)
+        status === 401 ||
+        msg.includes('token') ||
+        msg.includes('Token') ||
+        msg.includes('Bearer') ||
+        msg.includes('issuer') ||
+        msg.includes('audience') ||
+        msg.includes('signing key') ||
+        msg.includes('Unauthorized')
+      if (status === 400 || status === 413) {
+        return jsonResponse(req, { error: msg }, status)
+      }
+      if (isAuth) {
+        return jsonResponse(req, { error: 'Unauthorized' }, 401)
+      }
+      // Never leak stack traces, internal state, or KV errors to clients
+      return jsonResponse(req, { error: 'Internal server error' }, 500)
     }
   },
 

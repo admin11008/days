@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { getWallpaperById, WALLPAPER_PRESETS } from '../lib/wallpapers'
 import type { WallpaperPreset } from '../types'
 import { getMediaBlobUrl, saveMediaBlob, deleteMediaBlob } from '../lib/mediaDb'
+import { sanitizeCssImageUrl, sanitizeHttpUrl, validateMediaUpload } from '../lib/security'
 
 export type ThemeMode = 'dark' | 'light'
 
@@ -115,10 +116,19 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }
 
   const setCustomWallpaperFromUrl = (url: string) => {
-    setState((prev) => ({ ...prev, customWallpaperUrl: url.trim() || null }))
+    const trimmed = url.trim()
+    if (!trimmed) {
+      setState((prev) => ({ ...prev, customWallpaperUrl: null }))
+      return
+    }
+    const safe = sanitizeHttpUrl(trimmed)
+    if (!safe) return
+    setState((prev) => ({ ...prev, customWallpaperUrl: safe }))
   }
 
   const uploadCustomWallpaper = async (file: File) => {
+    const check = validateMediaUpload(file, { imageOnly: true })
+    if (!check.ok) throw new Error(check.reason)
     await saveMediaBlob(CUSTOM_WP_KEY, file)
     const objUrl = await getMediaBlobUrl(CUSTOM_WP_KEY)
     setBlobWallpaperUrl(objUrl)
@@ -133,7 +143,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const activePreset = useMemo(() => getWallpaperById(state.wallpaperId), [state.wallpaperId])
   const resolvedCustomUrl =
-    state.customWallpaperUrl === 'idb://custom' ? blobWallpaperUrl : state.customWallpaperUrl
+    state.customWallpaperUrl === 'idb://custom'
+      ? blobWallpaperUrl
+      : sanitizeCssImageUrl(state.customWallpaperUrl)
 
   const value: ThemeContextValue = {
     ...state,

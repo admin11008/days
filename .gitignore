@@ -7,16 +7,32 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Dependencies & builds
 node_modules
 dist
 dist-ssr
 *.local
+
+# Secrets & environment files (never commit!)
 .env
 .env.*
 !.env.example
-.firebase
+*.pem
+*.key
+*.p12
+*.pfx
+*.jwk
+*.jwk.json
+*service-account*.json
+*service_account*.json
+*firebase-adminsdk*.json
+credentials*.json
+secrets*.json
+.dev.vars
+.dev.vars.*
 worker/.wrangler
 worker/.dev.vars
+.firebase
 
 # Editor directories and files
 .vscode/*

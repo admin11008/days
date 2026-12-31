@@ -1,5 +1,5 @@
 /* Day — service worker (offline shell + live update + lock-screen Web Push & reminders) */
-const CACHE = 'day-cache-v14'
+const CACHE = 'day-cache-v15'
 const CORE = [
   '/',
   '/index.html',
@@ -33,6 +33,14 @@ self.addEventListener('message', (event) => {
   }
 })
 
+/** Ensure notification URLs only navigate to safe same-origin relative paths */
+function sanitizeNotificationUrl(raw) {
+  if (typeof raw !== 'string') return '/'
+  const trimmed = raw.trim()
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) return '/'
+  return trimmed.slice(0, 240)
+}
+
 /** Lock-screen Web Push handler (fires even when phone is locked & app is closed) */
 self.addEventListener('push', (event) => {
   let payload = {
@@ -49,10 +57,21 @@ self.addEventListener('push', (event) => {
   if (event.data) {
     try {
       const parsed = event.data.json()
-      payload = { ...payload, ...parsed }
+      if (parsed && typeof parsed === 'object') {
+        payload = {
+          title: typeof parsed.title === 'string' ? parsed.title.slice(0, 180) : payload.title,
+          body: typeof parsed.body === 'string' ? parsed.body.slice(0, 260) : payload.body,
+          url: sanitizeNotificationUrl(parsed.url),
+          tag: typeof parsed.tag === 'string' ? parsed.tag.slice(0, 180) : payload.tag,
+          momentId: typeof parsed.momentId === 'string' ? parsed.momentId.slice(0, 128) : null,
+          vibrate: parsed.vibrate !== false,
+          sound: parsed.sound !== false,
+          requireInteraction: parsed.requireInteraction !== false,
+        }
+      }
     } catch {
       try {
-        payload.body = event.data.text() || payload.body
+        payload.body = (event.data.text() || payload.body).slice(0, 260)
       } catch {
         // ignore
       }
@@ -110,7 +129,7 @@ self.addEventListener('notificationclick', (event) => {
     return
   }
 
-  const targetUrl = data.url || '/'
+  const targetUrl = sanitizeNotificationUrl(data.url)
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {

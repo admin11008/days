@@ -19,6 +19,14 @@ import {
 } from '../lib/seedData'
 import { deleteMediaBlob, deleteMediaFromCloud, ensureMediaInCloud } from '../lib/mediaDb'
 import { sanitizeReminders } from '../lib/notifications'
+import {
+  MAX_JSON_IMPORT_BYTES,
+  SAFE_IMAGE_MIME_TYPES,
+  SAFE_VIDEO_MIME_TYPES,
+  sanitizeFilename,
+  sanitizeHttpUrl,
+  sanitizeTags,
+} from '../lib/security'
 import { db } from '../lib/firebase'
 
 interface WorkspaceData {
@@ -119,19 +127,81 @@ function sanitizeRepeat(repeat: MomentItem['repeat']): MomentItem['repeat'] {
   return out
 }
 
+function sanitizeCover(cover: unknown): string | undefined {
+  if (typeof cover !== 'string') return undefined
+  const trimmed = cover.trim()
+  if (!trimmed || trimmed.length > 2048) return undefined
+  if (trimmed.startsWith('url:')) {
+    const safeUrl = sanitizeHttpUrl(trimmed.slice(4), 2040)
+    return safeUrl && !/["'\\)\s]/.test(safeUrl) ? `url:${safeUrl}` : undefined
+  }
+  return /^[a-zA-Z0-9:_-]{1,160}$/.test(trimmed) ? trimmed : undefined
+}
+
+function sanitizeMediaList(raw: unknown): MomentItem['media'] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter((item): item is MomentItem['media'][number] => {
+      if (!item || typeof item !== 'object') return false
+      const kind = (item as { kind?: unknown }).kind
+      const mime = String((item as { mimeType?: unknown }).mimeType || '').toLowerCase()
+      if (kind === 'image' && !SAFE_IMAGE_MIME_TYPES.has(mime)) return false
+      if (kind === 'video' && !SAFE_VIDEO_MIME_TYPES.has(mime)) return false
+      return kind === 'image' || kind === 'video'
+    })
+    .slice(0, 100)
+    .map((item) => ({
+      ...item,
+      id: String(item.id || crypto.randomUUID()).slice(0, 128),
+      name: sanitizeFilename(item.name || 'media'),
+      mimeType: String(item.mimeType || '').toLowerCase().slice(0, 100),
+      size: Math.max(0, Math.min(50 * 1024 * 1024, Math.floor(Number(item.size) || 0))),
+      ...(item.remoteUrl ? { remoteUrl: sanitizeHttpUrl(item.remoteUrl) ?? undefined } : {}),
+      createdAt: Number.isFinite(item.createdAt) ? Math.floor(item.createdAt) : Date.now(),
+    }))
+}
+
+function sanitizeLinksList(raw: unknown): MomentItem['links'] {
+  if (!Array.isArray(raw)) return []
+  const out: MomentItem['links'] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const l = item as Partial<MomentItem['links'][number]>
+    const safeUrl = sanitizeHttpUrl(l.url)
+    if (!safeUrl) continue
+    const platform = l.platform === 'youtube' || l.platform === 'vimeo' ? l.platform : 'link'
+    const embedId =
+      typeof l.embedId === 'string' && /^[a-zA-Z0-9_-]{6,20}$/.test(l.embedId)
+        ? l.embedId
+        : undefined
+    const safeThumb = l.thumbnailUrl ? sanitizeHttpUrl(l.thumbnailUrl) ?? undefined : undefined
+    out.push({
+      id: String(l.id || crypto.randomUUID()).slice(0, 128),
+      url: safeUrl,
+      platform,
+      ...(embedId ? { embedId } : {}),
+      title: String(l.title || safeUrl).slice(0, 200),
+      ...(l.subtitle ? { subtitle: String(l.subtitle).slice(0, 120) } : {}),
+      ...(safeThumb ? { thumbnailUrl: safeThumb } : {}),
+    })
+    if (out.length >= 100) break
+  }
+  return out
+}
+
 /** Normalize moment payload to guarantee strict Firestore schema compatibility */
 function sanitizeMomentForCloud(m: MomentItem): MomentItem {
   const safeTarget = normalizeIsoDate(m.targetDate, new Date().toISOString())!
   const safeStart = normalizeIsoDate(m.startDate)
   const safeFolder = typeof m.folderId === 'string' && m.folderId.trim().length > 0 ? m.folderId.trim().slice(0, 128) : null
   const safeAccent = typeof m.accentColor === 'string' && m.accentColor.trim().length > 0 ? m.accentColor.trim().slice(0, 32) : undefined
-  const safeCover = typeof m.cover === 'string' && m.cover.length <= 2048 ? m.cover : undefined
+  const safeCover = sanitizeCover(m.cover)
   const safeRepeat = sanitizeRepeat(m.repeat)
   const safeReminders = sanitizeReminders(m.reminders)
 
   const cleaned = stripUndefined({
     id: String(m.id || crypto.randomUUID()).slice(0, 128),
-    title: String(m.title || 'Untitled').slice(0, 200),
+    title: String(m.title || 'Untitled').trim().slice(0, 200) || 'Untitled',
     details: String(m.details ?? '').slice(0, 10000),
     targetDate: safeTarget,
     includeTime: Boolean(m.includeTime),
@@ -142,9 +212,9 @@ function sanitizeMomentForCloud(m: MomentItem): MomentItem {
     pinned: Boolean(m.pinned),
     ...(safeCover !== undefined ? { cover: safeCover } : {}),
     ...(safeAccent ? { accentColor: safeAccent } : {}),
-    media: Array.isArray(m.media) ? m.media.slice(0, 100) : [],
-    links: Array.isArray(m.links) ? m.links.slice(0, 100) : [],
-    tags: Array.isArray(m.tags) ? m.tags.slice(0, 50) : [],
+    media: sanitizeMediaList(m.media),
+    links: sanitizeLinksList(m.links),
+    tags: sanitizeTags(m.tags),
     createdAt: Number.isFinite(m.createdAt) ? Math.floor(m.createdAt) : Date.now(),
     updatedAt: Number.isFinite(m.updatedAt) ? Math.floor(m.updatedAt) : Date.now(),
   })
@@ -163,7 +233,7 @@ function sanitizeFolderForCloud(f: Folder): Folder {
 
 function formatSyncError(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err)
-  console.error('[Day Firestore Sync]', err)
+  if (import.meta.env.DEV) console.error('[Day Firestore Sync]', err)
   if (msg.includes('permission-denied')) {
     return 'Cloud sync permission denied. Please sign out and sign in again.'
   }
@@ -173,7 +243,7 @@ function formatSyncError(err: unknown): string {
   if (msg.includes('unavailable') || msg.includes('network')) {
     return 'Cloud sync temporarily offline. Changes will sync when back online.'
   }
-  return msg
+  return 'Cloud sync failed. Please try again.'
 }
 
 export function useMoments(uid: string | null, useCloudSync = false) {
@@ -640,12 +710,15 @@ export function useMoments(uid: string | null, useCloudSync = false) {
 
   const importJson = useCallback(
     (raw: string) => {
+      if (raw.length > MAX_JSON_IMPORT_BYTES) {
+        throw new Error('Backup file is too large (max 5 MB).')
+      }
       const parsed = JSON.parse(raw) as Partial<WorkspaceData>
-      if (!Array.isArray(parsed.folders) || !Array.isArray(parsed.moments)) {
+      if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.folders) || !Array.isArray(parsed.moments)) {
         throw new Error('Invalid backup file format.')
       }
-      const nextFolders = parsed.folders.map(sanitizeFolderForCloud)
-      const nextMoments = parsed.moments.map(sanitizeMomentForCloud)
+      const nextFolders = parsed.folders.slice(0, 200).map(sanitizeFolderForCloud)
+      const nextMoments = parsed.moments.slice(0, 1000).map(sanitizeMomentForCloud)
       const next = { folders: nextFolders, moments: nextMoments }
       dataRef.current = next
       setData(next)

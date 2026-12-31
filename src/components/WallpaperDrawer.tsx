@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import { Check, Moon, Palette, RotateCcw, Sun, Upload, X, Sparkles, Link2 } from 'lucide-react'
 import { useTheme } from '../contexts/ThemeContext'
 import { WALLPAPER_PRESETS } from '../lib/wallpapers'
+import { sanitizeHttpUrl } from '../lib/security'
 
 interface WallpaperDrawerProps {
   onClose: () => void
@@ -29,14 +30,20 @@ export function WallpaperDrawer({ onClose }: WallpaperDrawerProps) {
   const [urlDraft, setUrlDraft] = useState(
     customWallpaperUrl && customWallpaperUrl !== 'idb://custom' ? customWallpaperUrl : '',
   )
+  const [wpError, setWpError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const darkPresets = WALLPAPER_PRESETS.filter((w) => w.category === 'dark')
   const lightPresets = WALLPAPER_PRESETS.filter((w) => w.category === 'light')
 
   const handleUpload = async (file?: File) => {
-    if (!file || !file.type.startsWith('image/')) return
-    await uploadCustomWallpaper(file)
+    if (!file) return
+    setWpError(null)
+    try {
+      await uploadCustomWallpaper(file)
+    } catch (err) {
+      setWpError(err instanceof Error ? err.message : 'Unsupported image file.')
+    }
   }
 
   return (
@@ -197,7 +204,7 @@ export function WallpaperDrawer({ onClose }: WallpaperDrawerProps) {
               <input
                 ref={fileRef}
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/gif,image/webp,image/avif,image/heic"
                 className="hidden"
                 onChange={(e) => void handleUpload(e.target.files?.[0])}
               />
@@ -210,18 +217,33 @@ export function WallpaperDrawer({ onClose }: WallpaperDrawerProps) {
                   type="text"
                   value={urlDraft}
                   onChange={(e) => setUrlDraft(e.target.value)}
-                  placeholder="Paste wallpaper URL..."
+                  placeholder="Paste https:// wallpaper URL..."
                   className="w-full rounded-xl border border-slate-300/80 bg-white/80 py-1.5 pr-2 pl-8 text-xs text-slate-900 outline-none dark:border-white/15 dark:bg-white/10 dark:text-white"
                 />
               </div>
               <button
                 type="button"
-                onClick={() => setCustomWallpaperFromUrl(urlDraft)}
+                onClick={() => {
+                  setWpError(null)
+                  if (!urlDraft.trim()) {
+                    setCustomWallpaperFromUrl('')
+                    return
+                  }
+                  const safe = sanitizeHttpUrl(urlDraft)
+                  if (!safe) {
+                    setWpError('Please enter a valid http(s) image URL.')
+                    return
+                  }
+                  setCustomWallpaperFromUrl(safe)
+                }}
                 className="cursor-pointer rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-bold text-white dark:bg-white dark:text-slate-900"
               >
                 Apply
               </button>
             </div>
+            {wpError && (
+              <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-300">{wpError}</p>
+            )}
           </div>
 
           {/* Sliders */}

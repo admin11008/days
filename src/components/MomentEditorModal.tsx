@@ -43,6 +43,11 @@ import {
   formatFileSize,
 } from '../lib/timeUtils'
 import { saveMediaBlob, uploadMediaToCloud, MAX_CLOUD_VIDEO_BYTES } from '../lib/mediaDb'
+import {
+  createSafeMediaStorageKey,
+  sanitizeHttpUrl,
+  validateMediaUpload,
+} from '../lib/security'
 import { useAuth } from '../contexts/AuthContext'
 import { CARD_COVER_GRADIENTS } from '../lib/wallpapers'
 import { CountdownDisplay } from './CountdownDisplay'
@@ -245,14 +250,17 @@ export function MomentEditorModal({
     setUploadNote(null)
     try {
       const added: MediaItem[] = []
+      const rejected: string[] = []
       let localOnlyCount = 0
-      for (const file of Array.from(files)) {
-        const isVideo = file.type.startsWith('video/')
-        const isImage = file.type.startsWith('image/')
-        if (!isVideo && !isImage) continue
-        const key = `media_${crypto.randomUUID()}`
+      for (const file of Array.from(files).slice(0, 20)) {
+        const validation = validateMediaUpload(file)
+        if (!validation.ok) {
+          rejected.push(validation.reason)
+          continue
+        }
+        const { kind, safeName, mimeType } = validation
+        const key = createSafeMediaStorageKey()
         const createdAt = Date.now()
-        const kind = isVideo ? 'video' : 'image'
         await saveMediaBlob(key, file)
 
         let localOnly = false
@@ -264,8 +272,8 @@ export function MomentEditorModal({
             const ok = await uploadMediaToCloud(cloudUid, key, file, {
               id: key,
               kind,
-              name: file.name,
-              mimeType: file.type,
+              name: safeName,
+              mimeType,
               size: file.size,
               createdAt,
             })
@@ -279,19 +287,22 @@ export function MomentEditorModal({
         added.push({
           id: crypto.randomUUID(),
           kind,
-          name: file.name,
-          mimeType: file.type,
+          name: safeName,
+          mimeType,
           size: file.size,
           storageKey: key,
           ...(localOnly ? { localOnly: true } : {}),
           createdAt,
         })
       }
+      const notes: string[] = []
+      if (rejected.length > 0) notes.push(rejected[0])
       if (localOnlyCount > 0) {
-        setUploadNote(
+        notes.push(
           `${localOnlyCount} large video(s) saved on this device only. For cross-device video, paste a YouTube link below.`,
         )
       }
+      if (notes.length > 0) setUploadNote(notes.join(' '))
       if (added.length > 0) {
         setMedia((prev) => [...prev, ...added])
         // Automatically offer the first uploaded photo as cover if currently on default gradient
@@ -808,7 +819,7 @@ export function MomentEditorModal({
                 ref={fileInputRef}
                 type="file"
                 multiple
-                accept="image/*,video/*"
+                accept="image/jpeg,image/png,image/gif,image/webp,image/avif,image/heic,video/mp4,video/webm,video/quicktime"
                 className="hidden"
                 onChange={(e) => void handleFiles(e.target.files)}
               />
@@ -962,10 +973,14 @@ export function MomentEditorModal({
                 type="text"
                 value={customCoverUrl}
                 onChange={(e) => {
-                  setCustomCoverUrl(e.target.value)
-                  if (e.target.value.trim()) setCover(`url:${e.target.value.trim()}`)
+                  const val = e.target.value
+                  setCustomCoverUrl(val)
+                  const safe = sanitizeHttpUrl(val)
+                  if (safe && !/["'\\)\s]/.test(safe)) {
+                    setCover(`url:${safe}`)
+                  }
                 }}
-                placeholder="Or paste custom cover image URL..."
+                placeholder="Or paste custom https:// cover image URL..."
                 className="flex-1 rounded-xl border border-slate-300/80 bg-white/80 px-3 py-1.5 text-xs text-slate-900 outline-none focus:border-indigo-500 dark:border-white/15 dark:bg-white/8 dark:text-white"
               />
             </div>

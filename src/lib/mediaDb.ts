@@ -1,5 +1,11 @@
 import { deleteDoc, doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore'
 import { db } from './firebase'
+import {
+  isSafeRasterOrVideoDataUrl,
+  SAFE_IMAGE_MIME_TYPES,
+  SAFE_VIDEO_MIME_TYPES,
+  sanitizeFilename,
+} from './security'
 import type { MediaKind } from '../types'
 
 const DB_NAME = 'days_media_store_v1'
@@ -189,15 +195,23 @@ export async function uploadMediaToCloud(
 
     if (meta.kind === 'image') {
       const compressed = await compressImageForCloud(blob)
-      if (!compressed) return false
+      if (!compressed || !SAFE_IMAGE_MIME_TYPES.has(compressed.mimeType.toLowerCase())) return false
+      if (!isSafeRasterOrVideoDataUrl(compressed.dataUrl)) return false
       payloadDataUrl = compressed.dataUrl
-      payloadMime = compressed.mimeType
+      payloadMime = compressed.mimeType.toLowerCase()
       payloadSize = compressed.size
     } else if (meta.kind === 'video') {
       if (blob.size > MAX_CLOUD_VIDEO_BYTES) return false
       const url = await blobToDataUrl(blob)
-      if (url.length > MAX_CLOUD_DATA_URL_LEN || !/^data:video\//.test(url)) return false
+      if (
+        url.length > MAX_CLOUD_DATA_URL_LEN ||
+        !SAFE_VIDEO_MIME_TYPES.has(payloadMime.toLowerCase()) ||
+        !isSafeRasterOrVideoDataUrl(url)
+      ) {
+        return false
+      }
       payloadDataUrl = url
+      payloadMime = payloadMime.toLowerCase()
     }
 
     if (!payloadDataUrl) return false
@@ -206,7 +220,7 @@ export async function uploadMediaToCloud(
       id: safeKey,
       kind: meta.kind,
       mimeType: payloadMime.slice(0, 100),
-      name: String(meta.name || 'media').slice(0, 255),
+      name: sanitizeFilename(meta.name || 'media').slice(0, 255),
       size: Math.min(1_048_576, Math.max(0, Math.round(payloadSize))),
       dataUrl: payloadDataUrl,
       createdAt: Number.isFinite(meta.createdAt) ? Math.floor(meta.createdAt) : Date.now(),
@@ -215,7 +229,7 @@ export async function uploadMediaToCloud(
     uploadedCache.add(safeKey)
     return true
   } catch (err) {
-    console.error('[Day Media Cloud Upload]', err)
+    if (import.meta.env.DEV) console.error('[Day Media Cloud Upload]', err)
     return false
   } finally {
     uploadingSet.delete(safeKey)
@@ -274,7 +288,7 @@ export function subscribeCloudMedia(
         return
       }
       const data = snap.data() as { dataUrl?: string }
-      if (typeof data.dataUrl === 'string' && data.dataUrl.startsWith('data:')) {
+      if (typeof data.dataUrl === 'string' && isSafeRasterOrVideoDataUrl(data.dataUrl)) {
         uploadedCache.add(safeKey)
         onResolved(data.dataUrl)
         // Cache locally in IndexedDB for instant offline loads next time

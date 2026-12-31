@@ -6,6 +6,7 @@ import { getMediaBlobUrl, subscribeCloudMedia } from '../lib/mediaDb'
 import { useAuth } from '../contexts/AuthContext'
 import { CARD_COVER_GRADIENTS } from '../lib/wallpapers'
 import { formatFileSize } from '../lib/timeUtils'
+import { sanitizeCssImageUrl, sanitizeHttpUrl } from '../lib/security'
 
 /** Hook that resolves a MediaItem from remoteUrl, local IndexedDB, or live Firestore cloud media */
 export function useResolvedMediaState(item?: MediaItem | null): {
@@ -99,13 +100,15 @@ export function useMomentCover(moment: MomentItem): {
   const resolvedMediaUrl = useResolvedMediaUrl(mediaTarget)
 
   if (coverSpec?.startsWith('url:')) {
-    return { type: 'image', value: coverSpec.slice(4) }
+    const safeUrl = sanitizeCssImageUrl(coverSpec.slice(4))
+    if (safeUrl) return { type: 'image', value: safeUrl }
   }
   if (coverSpec?.startsWith('embed:')) {
     const id = coverSpec.slice(6)
     const embed = moment.links.find((l) => l.id === id && l.thumbnailUrl)
-    if (embed?.thumbnailUrl) {
-      return { type: 'image', value: embed.thumbnailUrl }
+    const safeThumb = sanitizeCssImageUrl(embed?.thumbnailUrl)
+    if (safeThumb) {
+      return { type: 'image', value: safeThumb }
     }
   }
   if (coverSpec?.startsWith('media:') && resolvedMediaUrl) {
@@ -145,9 +148,14 @@ export function EmbedLinkCard({
   compact?: boolean
 }) {
   const [playing, setPlaying] = useState(autoplayOnMount)
+  const safeHref = sanitizeHttpUrl(link.url) || '#'
+  const safeEmbedId =
+    typeof link.embedId === 'string' && /^[a-zA-Z0-9_-]{6,20}$/.test(link.embedId)
+      ? link.embedId
+      : null
 
-  if (link.platform === 'youtube' && link.embedId) {
-    const embedSrc = `https://www.youtube.com/embed/${link.embedId}?rel=0&modestbranding=1${
+  if (link.platform === 'youtube' && safeEmbedId) {
+    const embedSrc = `https://www.youtube-nocookie.com/embed/${safeEmbedId}?rel=0&modestbranding=1${
       playing ? '&autoplay=1' : ''
     }`
     return (
@@ -206,9 +214,9 @@ export function EmbedLinkCard({
               </div>
             </div>
             <a
-              href={link.url}
+              href={safeHref}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-medium text-white transition hover:bg-white/20"
             >
               Open <ExternalLink className="h-3 w-3" />
@@ -219,12 +227,12 @@ export function EmbedLinkCard({
     )
   }
 
-  if (link.platform === 'vimeo' && link.embedId) {
+  if (link.platform === 'vimeo' && safeEmbedId && /^\d+$/.test(safeEmbedId)) {
     return (
       <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-black shadow-lg dark:border-white/10">
         <div className="aspect-video w-full">
           <iframe
-            src={`https://player.vimeo.com/video/${link.embedId}`}
+            src={`https://player.vimeo.com/video/${safeEmbedId}`}
             title={link.title}
             className="h-full w-full border-0"
             allow="autoplay; fullscreen; picture-in-picture"
@@ -234,9 +242,9 @@ export function EmbedLinkCard({
         <div className="flex items-center justify-between gap-2 bg-slate-950 px-3.5 py-2 text-white">
           <span className="truncate text-sm font-medium">{link.title}</span>
           <a
-            href={link.url}
+            href={safeHref}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="inline-flex items-center gap-1 text-xs text-sky-400 hover:underline"
           >
             Vimeo <ExternalLink className="h-3 w-3" />
@@ -249,9 +257,9 @@ export function EmbedLinkCard({
   // Generic rich link card
   return (
     <a
-      href={link.url}
+      href={safeHref}
       target="_blank"
-      rel="noreferrer"
+      rel="noopener noreferrer"
       className="group flex items-center gap-3 rounded-2xl border border-slate-200/70 bg-white/65 p-3 transition hover:-translate-y-0.5 hover:border-indigo-400/50 hover:bg-white/90 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
     >
       <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-slate-100 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:ring-white/10">

@@ -30,10 +30,34 @@ interface LocalAccountRecord {
 const LOCAL_ACCOUNTS_KEY = 'days_local_accounts_v1'
 const LOCAL_SESSION_KEY = 'days_local_session_v1'
 
-async function hashPassword(password: string, salt: string): Promise<string> {
-  const enc = new TextEncoder().encode(`${salt}:${password}`)
-  const digest = await crypto.subtle.digest('SHA-256', enc)
-  return Array.from(new Uint8Array(digest))
+async function hashPassword(password: string, saltHex: string): Promise<string> {
+  const enc = new TextEncoder()
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits'],
+  )
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: enc.encode(saltHex),
+      iterations: 100_000,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256,
+  )
+  return Array.from(new Uint8Array(bits))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+}
+
+function generateSaltHex(): string {
+  const bytes = new Uint8Array(16)
+  crypto.getRandomValues(bytes)
+  return Array.from(bytes)
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('')
 }
@@ -80,7 +104,7 @@ function friendlyAuthError(err: unknown): string {
   if (msg.includes('auth/unauthorized-domain')) {
     return 'This domain is not authorized in Firebase Auth settings.'
   }
-  return msg
+  return 'Authentication failed. Please check your details and try again.'
 }
 
 interface AuthContextValue {
@@ -259,7 +283,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (accounts.some((a) => a.email === cleanEmail && a.provider === 'password')) {
       throw new Error('An account with this email already exists. Please Sign In.')
     }
-    const salt = crypto.randomUUID()
+    const salt = generateSaltHex()
     const passwordHash = await hashPassword(password, salt)
     const record: LocalAccountRecord = {
       uid: `local_${crypto.randomUUID().slice(0, 12)}`,

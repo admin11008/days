@@ -19,6 +19,7 @@ import { useAuth } from '../contexts/AuthContext'
 import type { SyncStatus } from '../hooks/useMoments'
 import type { NotificationPrefs } from '../types'
 import { REMINDER_PRESETS } from '../lib/notifications'
+import { MAX_JSON_IMPORT_BYTES } from '../lib/security'
 
 interface SettingsModalProps {
   syncStatus: SyncStatus
@@ -38,6 +39,8 @@ interface SettingsModalProps {
   onExportJson: () => string
   onImportJson: (raw: string) => void
   onResetSamples: () => void
+  watermarkEnabled: boolean
+  onToggleWatermark: (enabled: boolean) => void
   onClose: () => void
 }
 
@@ -59,6 +62,8 @@ export function SettingsModal({
   onExportJson,
   onImportJson,
   onResetSamples,
+  watermarkEnabled,
+  onToggleWatermark,
   onClose,
 }: SettingsModalProps) {
   const { user } = useAuth()
@@ -136,6 +141,10 @@ export function SettingsModal({
 
   const handleImport = async (file?: File) => {
     if (!file) return
+    if (file.size > MAX_JSON_IMPORT_BYTES) {
+      setMsg({ type: 'err', text: 'Backup file exceeds 5 MB limit.' })
+      return
+    }
     try {
       const text = await file.text()
       onImportJson(text)
@@ -394,6 +403,24 @@ export function SettingsModal({
               {syncing ? 'Syncing...' : 'Sync Now'}
             </button>
           </div>
+
+          {/* Privacy & Anti-Leak Watermark */}
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-slate-200/70 bg-white/60 px-4 py-3 dark:border-white/10 dark:bg-white/5">
+            <div>
+              <p className="text-xs font-extrabold text-slate-900 dark:text-white">
+                Privacy Watermark Overlay
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Subtle background email watermark (non-blocking) for screen-sharing protection.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={watermarkEnabled}
+              onChange={(e) => onToggleWatermark(e.target.checked)}
+              className="h-4 w-4 shrink-0 accent-indigo-600"
+            />
+          </label>
 
           {/* Backup & Restore */}
           <div className="space-y-3 rounded-2xl border border-slate-200/70 bg-white/60 p-4 dark:border-white/10 dark:bg-white/5">

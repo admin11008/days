@@ -1,4 +1,5 @@
 import type { EmbedLink, EmbedPlatform, RepeatRule } from '../types'
+import { sanitizeHttpUrl } from './security'
 
 export type TimeStatus = 'future' | 'past' | 'now'
 
@@ -195,14 +196,13 @@ export function getDomainLabel(url: string): string {
 export function parseEmbedLink(rawUrl: string, customTitle?: string): EmbedLink | null {
   let url = rawUrl.trim()
   if (!url) return null
+  if (/^(javascript|vbscript|data|file|ftp):/i.test(url)) return null
   if (!/^https?:\/\//i.test(url)) {
     url = `https://${url}`
   }
-  try {
-    new URL(url)
-  } catch {
-    return null
-  }
+  const safeUrl = sanitizeHttpUrl(url)
+  if (!safeUrl) return null
+  url = safeUrl
 
   const ytId = extractYouTubeId(url)
   if (ytId) {

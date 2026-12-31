@@ -36,6 +36,7 @@ import { SettingsModal } from './components/SettingsModal'
 import { MobileNav } from './components/MobileNav'
 import { AppUpdateBanner, InstallPopup } from './components/InstallPrompt'
 import { IntroSplash } from './components/IntroSplash'
+import { SecurityWatermark } from './components/SecurityWatermark'
 
 function Dashboard({ onReplayIntro }: { onReplayIntro: () => void }) {
   const { user, loading } = useAuth()
@@ -63,6 +64,22 @@ function Dashboard({ onReplayIntro }: { onReplayIntro: () => void }) {
   const [calculatorOpen, setCalculatorOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [authModalOpen, setAuthModalOpen] = useState(false)
+  const [watermarkEnabled, setWatermarkEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('day_privacy_watermark_v1') === 'true'
+    } catch {
+      return false
+    }
+  })
+
+  const handleToggleWatermark = useCallback((enabled: boolean) => {
+    setWatermarkEnabled(enabled)
+    try {
+      localStorage.setItem('day_privacy_watermark_v1', enabled ? 'true' : 'false')
+    } catch {
+      // ignore storage errors
+    }
+  }, [])
 
   // Home-screen app shortcuts: /?action=new, /?view=calendar, and /?moment=<id> (from notification tap)
   useEffect(() => {
@@ -269,6 +286,7 @@ function Dashboard({ onReplayIntro }: { onReplayIntro: () => void }) {
   return (
     <>
       <WallpaperLayer />
+      <SecurityWatermark email={user.email} enabled={watermarkEnabled} />
 
       <div className="safe-top mx-auto flex min-h-[100dvh] max-w-[1600px] gap-4 overflow-x-clip p-3 sm:p-4 lg:gap-5">
         <Sidebar
@@ -667,6 +685,8 @@ function Dashboard({ onReplayIntro }: { onReplayIntro: () => void }) {
             onExportJson={store.exportJson}
             onImportJson={store.importJson}
             onResetSamples={store.resetToSamples}
+            watermarkEnabled={watermarkEnabled}
+            onToggleWatermark={handleToggleWatermark}
             onClose={() => setSettingsOpen(false)}
           />
         )}

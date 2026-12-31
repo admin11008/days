@@ -17,6 +17,52 @@ export interface VapidKeys {
 
 const encoder = new TextEncoder()
 
+/** Strict allowlist of legitimate browser Web Push service hosts (prevents SSRF) */
+const EXACT_PUSH_HOSTS = new Set([
+  'fcm.googleapis.com',
+  'android.googleapis.com',
+])
+
+const SUFFIX_PUSH_HOSTS = [
+  '.push.services.mozilla.com',
+  '.push.apple.com',
+  '.notify.windows.com',
+  '.push.samsung.com',
+]
+
+export function isAllowedPushEndpoint(rawEndpoint: string): boolean {
+  if (typeof rawEndpoint !== 'string' || rawEndpoint.length > 2048) return false
+  let u: URL
+  try {
+    u = new URL(rawEndpoint)
+  } catch {
+    return false
+  }
+  if (u.protocol !== 'https:') return false
+  if (u.username || u.password) return false
+  if (u.port && u.port !== '443') return false
+  const host = u.hostname.toLowerCase()
+  if (EXACT_PUSH_HOSTS.has(host)) return true
+  return SUFFIX_PUSH_HOSTS.some((suffix) => host.endsWith(suffix) && host.length > suffix.length)
+}
+
+export function validatePushSubscription(sub: unknown): sub is PushSubscriptionJSON {
+  if (!sub || typeof sub !== 'object') return false
+  const s = sub as Partial<PushSubscriptionJSON>
+  if (!s.endpoint || !isAllowedPushEndpoint(s.endpoint)) return false
+  if (!s.keys || typeof s.keys.p256dh !== 'string' || typeof s.keys.auth !== 'string') return false
+  try {
+    const p256dh = base64UrlToBytes(s.keys.p256dh)
+    const auth = base64UrlToBytes(s.keys.auth)
+    // Uncompressed P-256 public key is 65 bytes (0x04 || x || y), auth secret is 16 bytes
+    if (p256dh.length !== 65 || p256dh[0] !== 0x04) return false
+    if (auth.length !== 16) return false
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function bytesToBase64Url(bytes: Uint8Array): string {
   let bin = ''
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i])
@@ -101,11 +147,9 @@ async function encryptWebPushPayload(
   uaPublicBytes: Uint8Array<ArrayBuffer>,
   authSecretBytes: Uint8Array<ArrayBuffer>,
 ): Promise<Uint8Array<ArrayBuffer>> {
-  // 1. Ephemeral sender ECDH P-256 keypair
   const asKeys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])
   const asPublicRaw = new Uint8Array(await crypto.subtle.exportKey('raw', asKeys.publicKey))
 
-  // 2. Import subscriber public key & derive shared secret
   const uaKey = await crypto.subtle.importKey(
     'raw',
     uaPublicBytes,
@@ -117,30 +161,26 @@ async function encryptWebPushPayload(
     await crypto.subtle.deriveBits({ name: 'ECDH', public: uaKey }, asKeys.privateKey, 256),
   )
 
-  // 3. RFC 8291 key derivation
   const prkKey = await hmacSha256(authSecretBytes, ecdhSecret)
   const keyInfo = concatBytes(encoder.encode('WebPush: info\0'), uaPublicBytes, asPublicRaw)
   const ikm = await hkdfExpand(prkKey, keyInfo, 32)
 
-  // 4. Random 16-byte salt & content encryption key / nonce
   const salt = new Uint8Array(new ArrayBuffer(16))
   crypto.getRandomValues(salt)
   const prk = await hmacSha256(salt, ikm)
   const cek = await hkdfExpand(prk, encoder.encode('Content-Encoding: aes128gcm\0'), 16)
   const nonce = await hkdfExpand(prk, encoder.encode('Content-Encoding: nonce\0'), 12)
 
-  // 5. Encrypt plaintext + 0x02 final record delimiter with AES-128-GCM
   const plaintext = concatBytes(encoder.encode(payloadJson), new Uint8Array([2]))
   const aesKey = await crypto.subtle.importKey('raw', cek, { name: 'AES-GCM' }, false, ['encrypt'])
   const ciphertext = new Uint8Array(
     await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, aesKey, plaintext),
   )
 
-  // 6. aes128gcm header: salt (16) || rs (4 BE) || idlen (1) || keyid (65) || ciphertext
   const header = new Uint8Array(new ArrayBuffer(21))
   header.set(salt, 0)
   new DataView(header.buffer).setUint32(16, 4096, false)
-  header[20] = asPublicRaw.length // 65
+  header[20] = asPublicRaw.length
 
   return concatBytes(header, asPublicRaw, ciphertext)
 }
@@ -150,8 +190,8 @@ export async function sendWebPush(
   payload: Record<string, unknown>,
   vapid: VapidKeys,
 ): Promise<{ ok: boolean; status: number; expired: boolean; error?: string }> {
-  if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth) {
-    return { ok: false, status: 400, expired: true, error: 'Invalid subscription' }
+  if (!validatePushSubscription(sub)) {
+    return { ok: false, status: 400, expired: true, error: 'Invalid or disallowed push subscription' }
   }
 
   const uaPublic = base64UrlToBytes(sub.keys.p256dh)
@@ -159,8 +199,10 @@ export async function sendWebPush(
   const body = await encryptWebPushPayload(JSON.stringify(payload), uaPublic, authSecret)
   const jwt = await createVapidJwt(sub.endpoint, vapid)
 
+  // `redirect: 'error'` prevents push endpoint redirects from becoming SSRF
   const res = await fetch(sub.endpoint, {
     method: 'POST',
+    redirect: 'error',
     headers: {
       'Content-Type': 'application/octet-stream',
       'Content-Encoding': 'aes128gcm',
@@ -175,7 +217,6 @@ export async function sendWebPush(
     return { ok: true, status: res.status, expired: false }
   }
 
-  const text = await res.text().catch(() => '')
   const expired = res.status === 404 || res.status === 410
-  return { ok: false, status: res.status, expired, error: text.slice(0, 240) }
+  return { ok: false, status: res.status, expired, error: `Push service returned HTTP ${res.status}` }
 }

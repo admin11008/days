@@ -16,14 +16,14 @@ service cloud.firestore {
     // Document ID: matches data.id (e.g. UUID or client-generated ID, 1..128 chars)
     // Fields:
     //   - id: string (required, immutable, must equal momentId, 1..128 chars)
-    //   - title: string (required, 1..200 chars)
+    //   - title: string (required, 1..200 chars, non-whitespace)
     //   - details: string (optional, 0..10000 chars)
     //   - targetDate: string (required, ISO 8601 date/datetime format, <= 64 chars)
     //   - includeTime: bool (required)
     //   - startDate: string (optional, ISO 8601 date/datetime format, <= 64 chars)
     //   - folderId: string | null (optional, if string: 1..128 chars)
     //   - pinned: bool (required)
-    //   - cover: string (optional, 0..2048 chars; preset ID, media:<id>, embed:<id>, or url:<url>)
+    //   - cover: string (optional, 0..2048 chars; empty, safe preset/media:/embed: ID, or url:http(s):// without quotes/backslash/paren/whitespace)
     //   - accentColor: string (optional, 1..32 chars)
     //   - media: list (required, max 100 items)
     //   - links: list (required, max 100 items)
@@ -49,7 +49,7 @@ service cloud.firestore {
     // Fields (all optional to support partial setDoc merge writes):
     //   - mode: string ('dark' | 'light')
     //   - wallpaperId: string (1..64 chars)
-    //   - customWallpaperUrl: string | null ('idb://custom' or http(s):// URL <= 2048 chars)
+    //   - customWallpaperUrl: string | null ('idb://custom' or http(s):// URL <= 2048 chars without quotes/backslash/paren/whitespace)
     //   - wallpaperBlur: number/int (0..64)
     //   - wallpaperDim: number/int (0..100)
     //   - animateBackground: bool
@@ -70,10 +70,10 @@ service cloud.firestore {
     // Fields:
     //   - id: string (required, immutable, must equal mediaId, 1..128 chars)
     //   - kind: string (required, 'image' | 'video')
-    //   - mimeType: string (required, 1..100 chars)
+    //   - mimeType: string (required, strict raster image / video allowlist; matches kind)
     //   - name: string (optional, 0..255 chars)
     //   - size: number (optional, int or float, 0..1048576)
-    //   - dataUrl: string (required, 1..950000 chars, matches ^data:(image|video)/.*)
+    //   - dataUrl: string (required, 1..950000 chars, strict base64 image/video allowlist matching kind; blocks SVG/HTML)
     //   - createdAt: number (required, immutable, epoch ms 0..99999999999999)
     //
     // ===============================================================
@@ -136,11 +136,20 @@ service cloud.firestore {
         isValidString(data[field], minLen, maxLen);
     }
 
-    // Validate HTTP(S) URL format and length
+    // Reject CSS breakout characters (", ', \, )) and whitespace (including newlines)
+    function hasNoUnsafeUrlChars(val) {
+      return !val.matches("(?s).*[\"'].*") &&
+        !val.matches("(?s).*\\\\.*") &&
+        !val.matches("(?s).*\\).*") &&
+        !val.matches("(?s).*\\s.*");
+    }
+
+    // Validate HTTP(S) URL format, length, and reject CSS breakout chars (", ', \, )) and whitespace
     function isValidUrl(url) {
       return url is string &&
         url.size() <= 2048 &&
-        (url.matches("^https://.*") || url.matches("^http://.*"));
+        url.matches("^https?://.+$") &&
+        hasNoUnsafeUrlChars(url);
     }
 
     // Validate ISO 8601 date or datetime string format (format check only;
@@ -207,6 +216,23 @@ service cloud.firestore {
         (!('weekdays' in val) || isValidList(val.weekdays, 7));
     }
 
+    // Validate moment cover value: empty, safe preset/media:/embed: ID (blocking javascript:/data:/vbscript:),
+    // or url:http(s):// without CSS breakout chars (", ', \, )) or whitespace
+    function isValidCover(val) {
+      return isValidString(val, 0, 2048) &&
+        (
+          val == '' ||
+          (
+            !val.matches("^(?i)(javascript|data|vbscript):.*") &&
+            val.matches("^[a-zA-Z0-9:_-]{1,160}$")
+          ) ||
+          (
+            val.matches("^url:https?://.+$") &&
+            hasNoUnsafeUrlChars(val)
+          )
+        );
+    }
+
     function isValidMoment(data, momentId) {
       let allowedFields = [
         'id',
@@ -244,13 +270,14 @@ service cloud.firestore {
         hasRequiredFields(requiredFields) &&
         isValidIdMatch(data, momentId) &&
         isValidString(data.title, 1, 200) &&
+        data.title.matches('(?s).*\\S.*') &&
         isValidOptionalString(data, 'details', 0, 10000) &&
         isValidDateString(data.targetDate) &&
         data.includeTime is bool &&
         (!('startDate' in data) || isValidDateString(data.startDate)) &&
         isValidNullableString(data, 'folderId', 1, 128) &&
         data.pinned is bool &&
-        isValidOptionalString(data, 'cover', 0, 2048) &&
+        (!('cover' in data) || isValidCover(data.cover)) &&
         isValidOptionalString(data, 'accentColor', 1, 32) &&
         isValidList(data.media, 100) &&
         isValidList(data.links, 100) &&
@@ -330,9 +357,46 @@ service cloud.firestore {
         (!('updatedAt' in data) || isValidTimestampMs(data.updatedAt));
     }
 
+    function isValidImageMimeType(mime) {
+      return mime is string &&
+        mime in [
+          'image/jpeg',
+          'image/jpg',
+          'image/png',
+          'image/gif',
+          'image/webp',
+          'image/avif',
+          'image/bmp',
+          'image/heic',
+          'image/heif'
+        ];
+    }
+
+    function isValidVideoMimeType(mime) {
+      return mime is string &&
+        mime in [
+          'video/mp4',
+          'video/webm',
+          'video/quicktime',
+          'video/ogg',
+          'video/3gpp'
+        ];
+    }
+
+    // Strict MIME allowlist blocking image/svg+xml, text/html, and all non-media types
+    function isValidMediaMimeType(mime) {
+      return isValidImageMimeType(mime) || isValidVideoMimeType(mime);
+    }
+
+    // Strict base64 data URL allowlist blocking SVG/HTML XSS payloads
     function isValidDataUrl(val) {
       return isValidString(val, 1, 950000) &&
-        val.matches("^data:(image|video)/.*");
+        val.matches('^data:(image/(jpeg|jpg|png|gif|webp|avif|bmp|heic|heif)|video/(mp4|webm|quicktime|ogg|3gpp));base64,[A-Za-z0-9+/=]+$');
+    }
+
+    function isValidMediaKindMatch(kind, mimeType, dataUrl) {
+      return (kind == 'image' && isValidImageMimeType(mimeType) && dataUrl.matches('^data:image/.*')) ||
+        (kind == 'video' && isValidVideoMimeType(mimeType) && dataUrl.matches('^data:video/.*'));
     }
 
     function isValidMedia(data, mediaId) {
@@ -358,10 +422,11 @@ service cloud.firestore {
         isValidIdMatch(data, mediaId) &&
         data.kind is string &&
         data.kind in ['image', 'video'] &&
-        isValidString(data.mimeType, 1, 100) &&
+        isValidMediaMimeType(data.mimeType) &&
         isValidOptionalString(data, 'name', 0, 255) &&
         (!('size' in data) || isValidNumberInRange(data.size, 0, 1048576)) &&
         isValidDataUrl(data.dataUrl) &&
+        isValidMediaKindMatch(data.kind, data.mimeType, data.dataUrl) &&
         isValidTimestampMs(data.createdAt);
     }
 
